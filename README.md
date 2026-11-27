@@ -249,7 +249,8 @@ EXTRA_ARGS="--temp 0.7 --top-p 0.95"   # extra llama-server flags
 | `llama-server exited during load` | Usually out of memory: lower `--ctx` or use a smaller quant. The VM's `/content/llm/server.log` tail is printed. |
 | endpoint hangs | Always use `curl -m <seconds>`. Check `/tmp/colab-serve-<session>-<port>.log`, then `./tunnel.sh llm 18200 --bg`. |
 | `Address already in use` on 18200 | Another tunnel is open: `./stop.sh`, or use `--port`. |
-| Debug on the VM | `ssh -i ~/.ssh/id_ed25519_colab -o "ProxyCommand=colab ssh --proxy-mode -s llm -i ~/.ssh/id_ed25519_colab" root@colab`, then `tail -f /content/llm/server.log` (Maya: `/content/maya-server.log`) |
+| `HTTP 429 Already-active SSH session` | Colab allows **one SSH connection per VM** and the tunnel holds it. Debug through the kernel instead: `colab exec -s llm -f script.py` (Python, use `subprocess`), or stop the tunnel first. |
+| Debug on the VM (tunnel closed) | `ssh -i ~/.ssh/id_ed25519_colab -o "ProxyCommand=colab ssh --proxy-mode -s llm -i ~/.ssh/id_ed25519_colab" root@colab`, then `tail -f /content/llm/server.log` (Maya: `/content/maya-server.log`) |
 
 ## Responsible use
 

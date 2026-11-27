@@ -13,13 +13,21 @@ Each model is a small profile file.
 
 | profile | GPU | model | file | notes |
 |---|---|---|---|---|
-| `qwen9b-t4` | T4 16 GB | Huihui Qwen3.5-9B abliterated | Q6_K 7.4 GB | cheapest, 64K ctx |
-| **`qwen35b-l4`** | L4 24 GB | Huihui Qwen3.5-35B-A3B abliterated | i1-IQ4_XS 18.7 GB | **default pick**: MoE, 3B active, fast |
-| `gemma26b-l4` | L4 24 GB | Huihui Gemma-4-26B-A4B-it abliterated | UD-Q4_K_M 16.9 GB | alternative family |
-| `qwen27b-l4` | L4 24 GB | Huihui Qwen3.5-27B abliterated | i1-Q4_K_S 15.6 GB | dense, slower |
-| `qwen35b-a100` | A100 40 GB | Huihui Qwen3.5-35B-A3B abliterated | i1-Q6_K 28.5 GB | 128K ctx |
-| `qwen122b-h100` | H100 80 GB | Qwen3.5-122B-A10B abliterated | i1-Q4_K_S 69.6 GB | big, pricey |
-| `qwen122b-g4` | G4 96 GB | Qwen3.5-122B-A10B abliterated | i1-Q4_K_M 74.2 GB | big, pricey |
+| `qwen9b-t4` | T4 16 GB | Huihui Qwen3.5-9B | Q6_K 7.4 GB | cheapest, 64K ctx |
+| `glm46v-t4` | T4 16 GB | Huihui GLM-4.6V-Flash 9B | Q6_K 8.3 GB + mmproj | cheap, **vision** |
+| **`qwen35b-l4`** | L4 24 GB | Huihui Qwen3.5-35B-A3B | i1-IQ4_XS 18.7 GB | **default pick**: MoE, 3B active, fast |
+| **`glm47flash-l4`** | L4 24 GB | Huihui GLM-4.7-Flash 30B-A3B | i1-Q4_K_M 18.1 GB | GLM pick: MoE, tiny KV (MLA), good at tools |
+| `gemma26b-l4` | L4 24 GB | Huihui Gemma-4-26B-A4B-it | UD-Q4_K_M 16.9 GB | alternative family |
+| `qwen27b-l4` | L4 24 GB | Huihui Qwen3.5-27B | i1-Q4_K_S 15.6 GB | dense, slower |
+| `qwen35b-a100` | A100 40 GB | Huihui Qwen3.5-35B-A3B | i1-Q6_K 28.5 GB | 128K ctx |
+| `glm47flash-a100` | A100 40 GB | Huihui GLM-4.7-Flash | i1-Q6_K 24.6 GB | 128K ctx |
+| `glm45air-h100` | H100 80 GB | Huihui GLM-4.5-Air 106B-A12B | Q3_K_M 57 GB (split) | big |
+| `glm45air-g4` | G4 96 GB | Huihui GLM-4.5-Air 106B-A12B | Q4_K_M 73 GB (split) | big |
+| `qwen122b-h100` | H100 80 GB | Qwen3.5-122B-A10B | i1-Q4_K_S 69.6 GB | big |
+| `qwen122b-g4` | G4 96 GB | Qwen3.5-122B-A10B | i1-Q4_K_M 74.2 GB | big |
+
+GLM-5.3-Flash (321B) isn't here. The only uncensored GGUF of it is a 77 GB IQ1_S, which is too
+lossy to use. For that model, stick with the EXL3/Maya `colab-g4-glm53` launcher.
 
 `./start.sh --list` prints the current set. Colab's CU/hr rate depends on the GPU, roughly
 T4 < L4 << A100 < G4 ≈ H100. `start.sh` prints the live `colab usage` rate once a VM is allocated.
@@ -40,7 +48,7 @@ MMPROJ_FILE="mmproj-F16.gguf"  # vision projector from the same repo
 EXTRA_ARGS="--temp 0.7"        # extra llama-server flags
 ```
 
-Split GGUFs (`-00001-of-0000N.gguf`) aren't handled yet. Pick a single-file quant.
+For a split GGUF, set `HF_FILE` to the first shard (`...-00001-of-0000N.gguf`). All shards are then downloaded and loaded together.
 
 ## Requirements
 

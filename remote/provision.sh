@@ -53,17 +53,32 @@ grep -iE 'version|CUDA|compute' "$ROOT/version.log" | head -n 4 | sed 's/^/  /'
 step 3 "Download ${HF_REPO} / ${HF_FILE}"
 python3 -c 'import huggingface_hub, hf_xet' 2>/dev/null || pip -q install -U huggingface_hub hf_xet >/dev/null 2>&1 \
   || pip -q install -U huggingface_hub >/dev/null
-# Keep disk free: drop any other model files from earlier runs in this VM.
-find "$ROOT/models" -maxdepth 1 -name '*.gguf' ! -name "$HF_FILE" ! -name "${MMPROJ_FILE:-__none__}" -delete
+# Split GGUF: HF_FILE is the first shard (...-00001-of-0000N.gguf); fetch every shard, load from shard 1.
+SHARD_PREFIX=""
+if [[ "$HF_FILE" =~ ^(.*)-00001-of-[0-9]{5}\.gguf$ ]]; then SHARD_PREFIX="${BASH_REMATCH[1]}"; fi
+# Keep disk free: drop model files from earlier runs that this profile doesn't use.
+find "$ROOT/models" -name '*.gguf' -print0 | while IFS= read -r -d '' f; do
+  rel="${f#"$ROOT/models/"}"
+  [ "$rel" = "$HF_FILE" ] || [ "$rel" = "$MMPROJ_FILE" ] && continue
+  [ -n "$SHARD_PREFIX" ] && [[ "$rel" == "$SHARD_PREFIX"-* ]] && continue
+  rm -f "$f"
+done
 t0=$SECONDS
-HF_XET_HIGH_PERFORMANCE=1 HF_HUB_DISABLE_PROGRESS_BARS=1 python3 - "$HF_REPO" "$HF_FILE" "$ROOT/models" "$MMPROJ_FILE" <<'PY'
+HF_XET_HIGH_PERFORMANCE=1 HF_HUB_DISABLE_PROGRESS_BARS=1 python3 - "$HF_REPO" "$HF_FILE" "$ROOT/models" "$MMPROJ_FILE" "$SHARD_PREFIX" <<'PY'
 import sys
-from huggingface_hub import hf_hub_download
-repo, fname, dst, mmproj = sys.argv[1:5]
-for f in [fname] + ([mmproj] if mmproj else []):
-    print("  ->", hf_hub_download(repo_id=repo, filename=f, local_dir=dst))
+from huggingface_hub import hf_hub_download, snapshot_download
+repo, fname, dst, mmproj, prefix = sys.argv[1:6]
+if prefix:
+    snapshot_download(repo_id=repo, local_dir=dst, max_workers=8,
+                      allow_patterns=[f"{prefix}-*-of-*.gguf"])
+    print("  -> shards", prefix + "-*")
+else:
+    print("  ->", hf_hub_download(repo_id=repo, filename=fname, local_dir=dst))
+if mmproj:
+    print("  ->", hf_hub_download(repo_id=repo, filename=mmproj, local_dir=dst))
 PY
-ok "model ready in $((SECONDS - t0))s ($(du -h "$ROOT/models/$HF_FILE" | cut -f1))"
+[ -f "$ROOT/models/$HF_FILE" ] || die "expected $HF_FILE after download"
+ok "model ready in $((SECONDS - t0))s ($(du -ch "$ROOT/models/${SHARD_PREFIX:-$HF_FILE}"* | tail -n1 | cut -f1))"
 
 step 4 "Start llama-server (ctx ${CTX}, alias ${MODEL_NAME})"
 pkill -f "$ROOT/bin/.*llama-server" 2>/dev/null || true

@@ -20,7 +20,7 @@ sized to fit each Colab GPU. Any other GGUF model on Hugging Face takes a six-li
 ## Contents
 
 - [Why](#why)
-- [Requirements](#requirements)
+- [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
 - [Profiles](#profiles)
 - [Using the endpoint](#using-the-endpoint)
@@ -40,22 +40,22 @@ sized to fit each Colab GPU. Any other GGUF model on Hugging Face takes a six-li
 - **No build step** for GGUF models. It uses llama.cpp's prebuilt CUDA 12.8 release, which covers every Colab GPU from sm_75 (T4) to sm_120 (G4).
 - **Billing safety.** `stop.sh` ends the session and reports any assignment still billing, including assignments the Colab CLI itself doesn't track.
 
-## Requirements
+## Prerequisites
 
-| | |
-|---|---|
-| OS | Linux or macOS with `bash`, `ssh`, `curl`, `python3` |
-| Colab plan | Colab Pro or Pro+ for L4 / A100 / H100 / G4 (T4 also works on lower tiers, availability permitting) |
-| Colab CLI | [googlecolab/google-colab-cli](https://github.com/googlecolab/google-colab-cli) |
+- A Google Colab account with Compute Units (Colab Pro, Google AI Pro or Google AI Ultra). L4, A100, H100 and G4 need a paid plan. T4 may also be available on lower tiers.
+- [google-colab-cli](https://github.com/googlecolab/google-colab-cli) (`colab`), installed and authenticated on your machine. Scripts look for it at `~/.local/bin/colab` by default. Override with `COLAB_BIN=/path/to/colab`.
+- Standard local tools: `bash`, `ssh`, `ssh-keygen`, `curl`, `python3` (Linux or macOS).
+
+If you don't have an ed25519 key at `~/.ssh/id_ed25519_colab`, `start.sh` / `tunnel.sh` generates
+one automatically. Override the path with `COLAB_SSH_KEY`.
+
+Install and authenticate the Colab CLI:
 
 ```bash
 uv tool install google-colab-cli     # or: pipx install google-colab-cli
 colab login                          # run in a real interactive terminal (OAuth device flow)
 colab usage                          # should print your compute-unit balance
 ```
-
-The SSH key `~/.ssh/id_ed25519_colab` is generated automatically on first run. Set `COLAB_SSH_KEY`
-to use a different one, and `COLAB_BIN` if `colab` isn't at `~/.local/bin/colab`.
 
 ## Quick start
 

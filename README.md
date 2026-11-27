@@ -60,7 +60,7 @@ to use a different one, and `COLAB_BIN` if `colab` isn't at `~/.local/bin/colab`
 ## Quick start
 
 ```bash
-git clone https://github.com/<you>/colab-serve.git
+git clone https://github.com/nemke82/colab-serve.git
 cd colab-serve
 
 ./start.sh --list                 # see profiles

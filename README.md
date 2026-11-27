@@ -26,15 +26,27 @@ Each model is a small profile file.
 | `qwen122b-h100` | H100 80 GB | Qwen3.5-122B-A10B | i1-Q4_K_S 69.6 GB | big |
 | `qwen122b-g4` | G4 96 GB | Qwen3.5-122B-A10B | i1-Q4_K_M 74.2 GB | big |
 
-GLM-5.3-Flash (321B) isn't here. The only uncensored GGUF of it is a 77 GB IQ1_S, which is too
-lossy to use. For that model, stick with the EXL3/Maya `colab-g4-glm53` launcher.
+### GLM-5.3-Flash 321B (G4 only, `ENGINE=maya`)
+
+| profile | quant | speed |
+|---|---|---|
+| `glm53-g4` | EXL3 2.51 bpw | ~102 tok/s |
+| `glm53-g4-305` | EXL3 3.05 bpw | ~90 tok/s |
+| `glm53-g4-405` | EXL3 4.05 bpw | ~72 tok/s, best quality |
+
+These profiles don't use llama.cpp. The only uncensored GGUF of GLM-5.3 is a 1-bit IQ1_S, which is
+too lossy. Instead they run `remote/provision-maya.sh`, a verbatim port of the remote half of
+alesha-pro's `colab-g4-glm53`. It builds [Project Maya](https://github.com/mw00/project-maya) for
+sm_120 and packs MikeRoz's abliterated EXL3 quant plus a DFlash2 speculative drafter. The weights are
+about 98 GiB, so only a G4 can run them, and `start.sh` refuses any other `--gpu`. Expect a cold start of 10–12 min at ~10 CU/hr. G4s are often
+503 at US midday. The 4.05 tier costs the same per hour as 2.51, but it starts slower and generates more slowly.
 
 `./start.sh --list` prints the current set. Colab's CU/hr rate depends on the GPU, roughly
 T4 < L4 << A100 < G4 ≈ H100. `start.sh` prints the live `colab usage` rate once a VM is allocated.
 
 ### Adding a model
 
-Copy a file in `profiles/` and point it at any GGUF on Hugging Face:
+Copy a file in `profiles/` and point it at any GGUF on Hugging Face (the default `ENGINE=llama`):
 
 ```bash
 DESC="what it is"

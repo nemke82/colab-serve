@@ -56,11 +56,19 @@ PFILE="$SCRIPT_DIR/profiles/${PROFILE}.env"
 [ -f "$PFILE" ] || { echo "No such profile: $PROFILE" >&2; list_profiles >&2; exit 1; }
 
 DESC="" GPU="" HF_REPO="" HF_FILE="" MODEL_NAME="" CTX="" MMPROJ_FILE="" EXTRA_ARGS=""
+ENGINE="llama" MODEL_DIR="" SPEC_MIN_P="" TIER=""
 # shellcheck disable=SC1090
 . "$PFILE"
 [ -n "$OV_GPU" ] && GPU="$OV_GPU"
 [ -n "$OV_CTX" ] && CTX="$OV_CTX"
-for v in GPU HF_REPO HF_FILE MODEL_NAME CTX; do
+case "$ENGINE" in
+  llama) REQ="GPU HF_REPO HF_FILE MODEL_NAME CTX" ;;
+  maya)  REQ="GPU HF_REPO MODEL_DIR MODEL_NAME CTX SPEC_MIN_P TIER"
+         # Maya is built for sm_120 only and the weights need ~98 GiB: G4 or nothing.
+         [ "$GPU" = "G4" ] || { echo "ENGINE=maya profiles only run on G4 (got --gpu $GPU)" >&2; exit 1; } ;;
+  *)     echo "Profile $PROFILE has unknown ENGINE=$ENGINE" >&2; exit 1 ;;
+esac
+for v in $REQ; do
   [ -n "${!v}" ] || { echo "Profile $PROFILE is missing $v" >&2; exit 1; }
 done
 
@@ -74,7 +82,7 @@ if [ ! -f "$KEY" ]; then
 fi
 
 echo "== colab-llm =="
-printf '  %-10s %s\n' Profile "$PROFILE" Model "$HF_REPO/$HF_FILE" Alias "$MODEL_NAME" \
+printf '  %-10s %s\n' Profile "$PROFILE" Engine "$ENGINE" Model "$HF_REPO${HF_FILE:+/$HF_FILE}" Alias "$MODEL_NAME" \
   GPU "$GPU" Context "$CTX" Session "$SESSION" Port "127.0.0.1:$LOCAL_PORT"
 
 session_alive() {
@@ -133,8 +141,13 @@ provision() {
   local try=1 rc
   while [ "$try" -le 4 ]; do
     rc=0
-    ssh_colab "bash -s -- $(printf '%q ' "$HF_REPO" "$HF_FILE" "$MODEL_NAME" "$CTX" "$LLAMA_TAG" "$MMPROJ_FILE" "$EXTRA_ARGS" "$REMOTE_PORT")" \
-      < "$SCRIPT_DIR/remote/provision.sh" || rc=$?
+    if [ "$ENGINE" = maya ]; then
+      ssh_colab "NO_COLOR=1 bash -s -- $(printf '%q ' "$HF_REPO" "$MODEL_DIR" "$CTX" "$SPEC_MIN_P" "$TIER" 0)" \
+        < "$SCRIPT_DIR/remote/provision-maya.sh" || rc=$?
+    else
+      ssh_colab "bash -s -- $(printf '%q ' "$HF_REPO" "$HF_FILE" "$MODEL_NAME" "$CTX" "$LLAMA_TAG" "$MMPROJ_FILE" "$EXTRA_ARGS" "$REMOTE_PORT")" \
+        < "$SCRIPT_DIR/remote/provision.sh" || rc=$?
+    fi
     [ "$rc" -eq 0 ] && return 0
     [ "$rc" -eq 42 ] || [ "$rc" -eq 130 ] && return "$rc"
     if ! session_alive; then

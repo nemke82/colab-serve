@@ -1,0 +1,87 @@
+# colab-llm
+
+One command boots a Google Colab GPU VM (T4 / L4 / A100 / H100 / G4) and serves a GGUF model with
+llama.cpp's `llama-server`. The model is tunnelled to your laptop at `http://127.0.0.1:18200` and
+speaks both the OpenAI and Anthropic APIs, so Claude Code, OpenAI SDKs and curl all work against it.
+
+It's a generalised version of [alesha-pro/tools `colab-g4-glm53`](https://github.com/alesha-pro/tools/tree/main/colab-g4-glm53)
+(MIT), which only runs GLM-5.3-Flash on a G4. This repo has no build step: it uses the prebuilt
+`ubuntu-cuda-12.8` llama.cpp release, which covers every Colab GPU from sm_75 (T4) to sm_120 (G4).
+Each model is a small profile file.
+
+## Profiles (abliterated / uncensored)
+
+| profile | GPU | model | file | notes |
+|---|---|---|---|---|
+| `qwen9b-t4` | T4 16 GB | Huihui Qwen3.5-9B abliterated | Q6_K 7.4 GB | cheapest, 64K ctx |
+| **`qwen35b-l4`** | L4 24 GB | Huihui Qwen3.5-35B-A3B abliterated | i1-IQ4_XS 18.7 GB | **default pick**: MoE, 3B active, fast |
+| `gemma26b-l4` | L4 24 GB | Huihui Gemma-4-26B-A4B-it abliterated | UD-Q4_K_M 16.9 GB | alternative family |
+| `qwen27b-l4` | L4 24 GB | Huihui Qwen3.5-27B abliterated | i1-Q4_K_S 15.6 GB | dense, slower |
+| `qwen35b-a100` | A100 40 GB | Huihui Qwen3.5-35B-A3B abliterated | i1-Q6_K 28.5 GB | 128K ctx |
+| `qwen122b-h100` | H100 80 GB | Qwen3.5-122B-A10B abliterated | i1-Q4_K_S 69.6 GB | big, pricey |
+| `qwen122b-g4` | G4 96 GB | Qwen3.5-122B-A10B abliterated | i1-Q4_K_M 74.2 GB | big, pricey |
+
+`./start.sh --list` prints the current set. Colab's CU/hr rate depends on the GPU, roughly
+T4 < L4 << A100 < G4 ≈ H100. `start.sh` prints the live `colab usage` rate once a VM is allocated.
+
+### Adding a model
+
+Copy a file in `profiles/` and point it at any GGUF on Hugging Face:
+
+```bash
+DESC="what it is"
+GPU="L4"                       # T4 | L4 | A100 | H100 | G4
+HF_REPO="user/repo-GGUF"
+HF_FILE="model.Q4_K_M.gguf"    # weights + KV must fit in VRAM
+MODEL_NAME="alias-clients-use"
+CTX="32768"
+# optional:
+MMPROJ_FILE="mmproj-F16.gguf"  # vision projector from the same repo
+EXTRA_ARGS="--temp 0.7"        # extra llama-server flags
+```
+
+Split GGUFs (`-00001-of-0000N.gguf`) aren't handled yet. Pick a single-file quant.
+
+## Requirements
+
+- `colab` CLI ([googlecolab/google-colab-cli](https://github.com/googlecolab/google-colab-cli)): `uv tool install google-colab-cli`, then `colab login` in a real terminal.
+- A Colab plan that offers the GPU you ask for (L4/A100/H100/G4 need Pro).
+- `ssh` and `curl`. The SSH key `~/.ssh/id_ed25519_colab` is generated on first run.
+
+## Usage
+
+```bash
+./start.sh qwen35b-l4 --bg          # allocate, provision, background tunnel, print endpoints
+./start.sh qwen9b-t4 --ctx 32768    # override context
+./start.sh gemma26b-l4 --gpu A100   # override GPU
+./stop.sh                           # ALWAYS: closes tunnel + stops VM + checks for leaked assignments
+./orphans.sh                        # list every assignment on the account
+./tunnel.sh llm 18200 --bg          # re-open the tunnel to a running VM
+```
+
+Flags: `--port` (default 18200, so it won't clash with the GLM launcher's 18100), `--session`
+(default `llm`), `--high-mem`, `--no-wait` (fail instead of retrying on 503), `LLAMA_TAG=bNNNNN`
+to change the pinned llama.cpp release.
+
+### Clients
+
+```bash
+# OpenAI-compatible
+export OPENAI_BASE_URL=http://127.0.0.1:18200/v1 OPENAI_API_KEY=sk-local
+
+# Claude Code (llama-server implements /v1/messages)
+ANTHROPIC_BASE_URL=http://127.0.0.1:18200 ANTHROPIC_AUTH_TOKEN=sk-local \
+ANTHROPIC_MODEL=qwen3.5-35b-a3b-abliterated ANTHROPIC_SMALL_FAST_MODEL=qwen3.5-35b-a3b-abliterated claude
+```
+
+## What happens
+
+1. `colab new --gpu <GPU>`. On 503 it retries with 30→120 s backoff and jitter. On 401/403/429/quota it stops immediately.
+2. `remote/provision.sh` is piped over SSH and does the rest under `/content/llm`. It downloads the pinned llama.cpp CUDA build, adding the cudart bundle only if the image lacks the libs. It fetches the GGUF with `huggingface_hub` + hf_xet, then starts `llama-server` with `-ngl 999 --jinja -np 1` and a q8_0 KV cache on `127.0.0.1:8090`, and waits for `/health`.
+3. `tunnel.sh` forwards `127.0.0.1:18200 → VM:8090` and reconnects when the connection drops. The server is never exposed publicly.
+
+## Billing caveats
+
+- A VM bills until it is stopped. Run `./stop.sh` and check that `colab usage` shows `0.00/hr`.
+- A 503 retry can leak an assignment that `colab sessions` doesn't show. `stop.sh` runs `orphans.sh`, and `./orphans.sh --kill <endpoint>` releases a leaked one.
+- The disk is wiped on stop, so every cold start downloads the model again. Expect ~1–3 min for the 9B and ~5–10 min for the 122B.

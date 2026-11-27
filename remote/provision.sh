@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Runs ON the Colab VM (piped over SSH by start.sh as `bash -s -- <args>`).
+# Installs a prebuilt llama.cpp CUDA build, downloads one GGUF, starts llama-server on 127.0.0.1:8090.
+# Everything lives under /content/llm so a warm re-run (same session) is mostly cached.
+set -euo pipefail
+
+HF_REPO="$1"
+HF_FILE="$2"
+MODEL_NAME="$3"
+CTX="$4"
+LLAMA_TAG="$5"
+MMPROJ_FILE="${6:-}"
+EXTRA_ARGS="${7:-}"
+REMOTE_PORT="${8:-8090}"
+
+ROOT=/content/llm
+mkdir -p "$ROOT/bin" "$ROOT/models"
+export PATH="/usr/local/cuda/bin:$PATH"
+
+step() { printf '\n[%s/5] %s\n' "$1" "$2"; }
+ok()   { printf '  ok: %s\n' "$1"; }
+die()  { printf '  FAIL: %s\n' "$1" >&2; [ -n "${2:-}" ] && [ -f "$2" ] && tail -n 40 "$2" >&2; exit 42; }
+
+step 1 "GPU"
+nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv,noheader || die "nvidia-smi failed (no GPU?)"
+
+step 2 "llama.cpp ${LLAMA_TAG} (prebuilt ubuntu-cuda-12.8, all archs)"
+SERVER="$(find "$ROOT/bin" -name llama-server -type f 2>/dev/null | head -n1 || true)"
+if [ -n "$SERVER" ] && [ -f "$ROOT/bin/.tag" ] && [ "$(cat "$ROOT/bin/.tag")" = "$LLAMA_TAG" ]; then
+  ok "cached ($SERVER)"
+else
+  rm -rf "${ROOT:?}/bin"; mkdir -p "$ROOT/bin"
+  base="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}"
+  curl -fsSL "$base/llama-${LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz" | tar -xz -C "$ROOT/bin" \
+    || die "download of llama.cpp ${LLAMA_TAG} failed"
+  SERVER="$(find "$ROOT/bin" -name llama-server -type f | head -n1)"
+  [ -n "$SERVER" ] || die "llama-server not found in release tarball"
+  chmod +x "$SERVER"
+  echo "$LLAMA_TAG" > "$ROOT/bin/.tag"
+  ok "installed $SERVER"
+fi
+BIN_DIR="$(dirname "$SERVER")"
+export LD_LIBRARY_PATH="$BIN_DIR:/usr/local/cuda/lib64:/usr/lib64-nvidia:${LD_LIBRARY_PATH:-}"
+if ! "$SERVER" --version > "$ROOT/version.log" 2>&1; then
+  # Missing CUDA runtime libs on the image -> pull the matching cudart bundle once.
+  printf '  llama-server --version failed, fetching cudart bundle...\n'
+  curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/cudart-llama-${LLAMA_TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz" \
+    | tar -xz -C "$BIN_DIR" --strip-components=1 || die "cudart download failed"
+  "$SERVER" --version > "$ROOT/version.log" 2>&1 || die "llama-server still cannot start" "$ROOT/version.log"
+fi
+grep -iE 'version|CUDA|compute' "$ROOT/version.log" | head -n 4 | sed 's/^/  /'
+
+step 3 "Download ${HF_REPO} / ${HF_FILE}"
+python3 -c 'import huggingface_hub, hf_xet' 2>/dev/null || pip -q install -U huggingface_hub hf_xet >/dev/null 2>&1 \
+  || pip -q install -U huggingface_hub >/dev/null
+# Keep disk free: drop any other model files from earlier runs in this VM.
+find "$ROOT/models" -maxdepth 1 -name '*.gguf' ! -name "$HF_FILE" ! -name "${MMPROJ_FILE:-__none__}" -delete
+t0=$SECONDS
+HF_XET_HIGH_PERFORMANCE=1 HF_HUB_DISABLE_PROGRESS_BARS=1 python3 - "$HF_REPO" "$HF_FILE" "$ROOT/models" "$MMPROJ_FILE" <<'PY'
+import sys
+from huggingface_hub import hf_hub_download
+repo, fname, dst, mmproj = sys.argv[1:5]
+for f in [fname] + ([mmproj] if mmproj else []):
+    print("  ->", hf_hub_download(repo_id=repo, filename=f, local_dir=dst))
+PY
+ok "model ready in $((SECONDS - t0))s ($(du -h "$ROOT/models/$HF_FILE" | cut -f1))"
+
+step 4 "Start llama-server (ctx ${CTX}, alias ${MODEL_NAME})"
+pkill -f "$ROOT/bin/.*llama-server" 2>/dev/null || true
+sleep 1
+args=(-m "$ROOT/models/$HF_FILE" --alias "$MODEL_NAME"
+      --host 127.0.0.1 --port "$REMOTE_PORT"
+      -c "$CTX" -ngl 999 -np 1 --jinja
+      --cache-type-k q8_0 --cache-type-v q8_0 --metrics)
+[ -n "$MMPROJ_FILE" ] && args+=(--mmproj "$ROOT/models/$MMPROJ_FILE")
+# shellcheck disable=SC2206
+[ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
+nohup "$SERVER" "${args[@]}" > "$ROOT/server.log" 2>&1 < /dev/null &
+srv=$!
+
+step 5 "Wait for model load"
+t0=$SECONDS; last=0
+while true; do
+  kill -0 "$srv" 2>/dev/null || die "llama-server exited during load" "$ROOT/server.log"
+  code="$(curl -s -o /dev/null -w '%{http_code}' -m 3 "http://127.0.0.1:${REMOTE_PORT}/health" || true)"
+  [ "$code" = "200" ] && break
+  el=$((SECONDS - t0))
+  [ "$el" -ge 900 ] && die "not ready after 900s" "$ROOT/server.log"
+  [ $((el / 30)) -gt "$last" ] && { last=$((el / 30)); printf '  still loading... %ss\n' "$el"; }
+  sleep 2
+done
+ok "ready in $((SECONDS - t0))s"
+nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader | sed 's/^/  VRAM used: /'

@@ -192,8 +192,8 @@ Create `profiles/<name>.env`:
 ```bash
 DESC="Mistral Small 3.2 24B, Q4_K_M on L4"
 GPU="L4"                               # T4 | L4 | A100 | H100 | G4
-HF_REPO="bartowski/Mistral-Small-3.2-24B-Instruct-2506-GGUF"
-HF_FILE="Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf"
+HF_REPO="bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF"
+HF_FILE="mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf"
 MODEL_NAME="mistral-small-3.2"         # what clients send as "model"
 CTX="32768"
 

@@ -81,7 +81,7 @@ if [ ! -f "$KEY" ]; then
   ssh-keygen -q -t ed25519 -N "" -C "colab-cli" -f "$KEY"
 fi
 
-echo "== colab-llm =="
+echo "== colab-serve =="
 printf '  %-10s %s\n' Profile "$PROFILE" Engine "$ENGINE" Model "$HF_REPO${HF_FILE:+/$HF_FILE}" Alias "$MODEL_NAME" \
   GPU "$GPU" Context "$CTX" Session "$SESSION" Port "127.0.0.1:$LOCAL_PORT"
 
@@ -167,7 +167,7 @@ if ! provision; then
   exit 1
 fi
 
-cat > "/tmp/colab-llm-${SESSION}-${LOCAL_PORT}.env" <<EOF
+cat > "/tmp/colab-serve-${SESSION}-${LOCAL_PORT}.env" <<EOF
 MODEL_NAME="${MODEL_NAME}"
 MODEL_GPU="${GPU}"
 MODEL_CTX="${CTX}"

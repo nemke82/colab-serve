@@ -10,7 +10,7 @@ MODE="${3:-fg}"
 REMOTE_PORT="${REMOTE_PORT:-8090}"
 KEY="${COLAB_SSH_KEY:-$HOME/.ssh/id_ed25519_colab}"
 COLAB_BIN="${COLAB_BIN:-$HOME/.local/bin/colab}"
-BASE="/tmp/colab-llm-${SESSION}-${LOCAL_PORT}"
+BASE="/tmp/colab-serve-${SESSION}-${LOCAL_PORT}"
 PIDFILE="$BASE.pid" LOGFILE="$BASE.log" METAFILE="$BASE.env"
 
 MODEL_NAME="" MODEL_GPU="?" MODEL_CTX="?" MODEL_PROFILE="?"

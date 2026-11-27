@@ -6,7 +6,7 @@ set -uo pipefail
 SESSION="${1:-llm}"
 LOCAL_PORT="${2:-18200}"
 COLAB_BIN="${COLAB_BIN:-$HOME/.local/bin/colab}"
-BASE="/tmp/colab-llm-${SESSION}-${LOCAL_PORT}"
+BASE="/tmp/colab-serve-${SESSION}-${LOCAL_PORT}"
 
 if [ -f "$BASE.pid" ]; then
   pid="$(cat "$BASE.pid")"

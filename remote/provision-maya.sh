@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
 # Runs ON a Colab G4 (piped over SSH by start.sh) for ENGINE=maya profiles.
-# Verbatim port of the remote half of alesha-pro/tools colab-g4-glm53/start.sh (MIT, commit f097202):
+# Port of the remote half of alesha-pro/tools colab-g4-glm53/start.sh (MIT, commit f097202), with
+# two config changes (int8 KV cache, fit_max_tokens):
 # builds Project Maya for sm_120, downloads + packs an EXL3 GLM-5.3-Flash quant + DFlash2 drafter,
 # starts the OpenAI/Anthropic server on 127.0.0.1:8090.
 # Args: HF_REPO MODEL_DIR CTX SPEC_MIN_P TIER IS_TTY
@@ -237,11 +238,11 @@ args = [
     "--dflash", "/content/models/dflash2/GLM-5.3-Flash-DFlash2-Q4_K_M.gguf",
     "--spec-min-p", spec_p,
 ]
-if ctx <= 131072:
-    args += ["--kv", "k8v4"]
-else:
-    # k8v4 cannot be combined with --kv-resident; use int8 KV streaming for 262K+
-    args += ["--kv", "int8", "--kv-resident", "20480"]
+# Not k8v4: Maya's GLM engine accepts it but only compresses its cache for int8, so k8v4 silently
+# means FP16, about twice the memory.
+args += ["--kv", "int8"]
+if ctx > 131072:
+    args += ["--kv-resident", "20480"]   # KV streaming for 262K+
 
 cfg = {
     "exe": "/content/project-maya/build/maya",
@@ -252,6 +253,9 @@ cfg = {
     "host": "127.0.0.1",
     "port": 8090,
     "max_context": ctx,
+    # Maya rejects a request when prompt + max_tokens exceeds the context. Coding agents ask for tens of
+    # thousands of output tokens, so this shortens max_tokens to what is left instead.
+    "fit_max_tokens": True,
     "args": args,
     "env": {
         "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
@@ -266,7 +270,7 @@ with open("/content/maya-glm53.json", "w") as f:
     json.dump(cfg, f, indent=2)
 PY
 if [ "$CTX" -le 131072 ]; then
-  KV_DESC="k8v4"
+  KV_DESC="int8"
 else
   KV_DESC="int8 (kv_resident=20480)"
 fi

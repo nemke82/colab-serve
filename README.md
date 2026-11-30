@@ -112,7 +112,8 @@ The GLM-5.3 profiles don't use llama.cpp: the only uncensored GGUF of that model
 that is too lossy. They use **[Project Maya](https://github.com/mw00/project-maya)** with EXL3
 weights and a DFlash2 speculative drafter instead. Maya is compiled for sm_120 and the weights take
 about 98 GiB, so these profiles **only run on G4** (`start.sh` refuses other GPUs). A cold start takes
-10–12 minutes. `--ctx 262144` works and switches the KV cache to int8 streaming. A higher bpw costs
+10–12 minutes. The KV cache is int8, and `--ctx 262144` also turns on KV streaming. The speeds above are from before the
+switch to int8 and haven't been measured again. A higher bpw costs
 the same per hour, but it starts slower and generates more slowly.
 
 ## Using the endpoint
@@ -142,13 +143,42 @@ export OPENAI_API_KEY=sk-local
 
 **Claude Code**
 
+This example is for `glm47flash-l4`, which has a **32K** context:
+
 ```bash
+mkdir -p ~/colab-test && cd ~/colab-test
+
+CLAUDE_CONFIG_DIR=~/.claude-colab \
+ANTHROPIC_API_KEY= \
 ANTHROPIC_BASE_URL=http://127.0.0.1:18200 \
 ANTHROPIC_AUTH_TOKEN=sk-local \
 ANTHROPIC_MODEL=glm-4.7-flash-abliterated \
-ANTHROPIC_SMALL_FAST_MODEL=glm-4.7-flash-abliterated \
-claude
+ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-4.7-flash-abliterated \
+CLAUDE_CODE_MAX_CONTEXT_TOKENS=32768 \
+CLAUDE_CODE_MAX_OUTPUT_TOKENS=4096 \
+claude --permission-mode manual
 ```
+
+The first start asks for a theme, shows security notes, then asks whether you trust the folder. **"No, exit" is selected
+by default, so choose "Yes, I trust this folder".** The settings only apply to that run. Plain `claude` still uses your
+normal account.
+
+For another profile, change both model names and set `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to its context (the **ctx** column
+under [Profiles](#profiles), or your `--ctx`): 32K = `32768`, 64K = `65536`, 128K = `131072`. **At 64K or more, remove the
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS` line.** When the tunnel opens, it prints this command with the right values.
+
+| setting | why |
+|---|---|
+| `CLAUDE_CONFIG_DIR` | **Privacy.** Your normal Claude Code memory, instructions and MCP servers can hold private data, and Claude Code would send it to the Colab VM. This uses a separate config that starts empty. |
+| `ANTHROPIC_API_KEY=` | keeps a real API key in your terminal from being used |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | replaces the deprecated `ANTHROPIC_SMALL_FAST_MODEL`, used for background tasks |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | Claude Code doesn't know these models. In our test with an unknown model name, it assumed **1M tokens** without this. It must match the server, or long chats fail. |
+| `CLAUDE_CODE_MAX_OUTPUT_TOKENS=4096` | **32K profiles only.** Claude Code's own instructions took about 11K tokens in our test, and it reserves space for its reply. On a small task at a 32K setting, it compacted the chat 3 times by default and 0 times with this. It also means a single reply, including a file it writes, can't be longer than 4,096 tokens. |
+| `--permission-mode manual` | A new config can start in **auto mode**, which approves low-risk actions by itself. With this server, the same uncensored model may be doing those safety checks. Check that the status line says "manual mode on". |
+
+**This isn't a sandbox.** Claude Code has the same access to your files as you do, and whatever it reads goes to the Colab
+VM. It can still load `CLAUDE.md` files and project settings from the current folder and the folders above it. Use an
+empty folder or a project you're happy to share.
 
 For coding agents, pick a model that's good at tool calls, such as `glm47flash-*`, `qwen35b-*` or `glm53-g4*`,
 with at least 32K context. The 9B models will work, but they make more mistakes.
@@ -263,7 +293,7 @@ their Hugging Face authors, under their licenses.
 
 ## Credits and license
 
-- [alesha-pro/tools `colab-g4-glm53`](https://github.com/alesha-pro/tools/tree/main/colab-g4-glm53) (MIT): the original single-model G4 launcher this project grew from. `remote/provision-maya.sh` is a verbatim port of its remote setup script, and the retry, tunnel and keep-alive design come from it.
+- [alesha-pro/tools `colab-g4-glm53`](https://github.com/alesha-pro/tools/tree/main/colab-g4-glm53) (MIT): the original single-model G4 launcher this project grew from. `remote/provision-maya.sh` is a port of its remote setup script with two config changes (an int8 KV cache and `fit_max_tokens`), and the retry, tunnel and keep-alive design come from it.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server`, [Project Maya](https://github.com/mw00/project-maya), [google-colab-cli](https://github.com/googlecolab/google-colab-cli).
 - Model builds by huihui-ai, mradermacher, MikeRoz, groxaxo, tachyphylaxis, and the Qwen, Zhipu (GLM) and Google (Gemma) teams.
 

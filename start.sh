@@ -17,6 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COLAB_BIN="${COLAB_BIN:-$HOME/.local/bin/colab}"
 KEY="${COLAB_SSH_KEY:-$HOME/.ssh/id_ed25519_colab}"
 LLAMA_TAG="${LLAMA_TAG:-b12816}"   # pinned llama.cpp release; override to upgrade
+MAYA_COMMIT="${MAYA_COMMIT:-38f1b77fdf4230abe6cffd8d6ea2a4b59ec01dda}"   # pinned Project Maya v1.1.86; full commit hash
 REMOTE_PORT=8090
 
 PROFILE=""
@@ -63,7 +64,8 @@ ENGINE="llama" MODEL_DIR="" SPEC_MIN_P="" TIER=""
 [ -n "$OV_CTX" ] && CTX="$OV_CTX"
 case "$ENGINE" in
   llama) REQ="GPU HF_REPO HF_FILE MODEL_NAME CTX" ;;
-  maya)  REQ="GPU HF_REPO MODEL_DIR MODEL_NAME CTX SPEC_MIN_P TIER"
+  maya)  [[ "$MAYA_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "MAYA_COMMIT must be a full 40-character commit hash" >&2; exit 1; }
+         REQ="GPU HF_REPO MODEL_DIR MODEL_NAME CTX SPEC_MIN_P TIER"
          # Maya is built for sm_120 only and the weights need ~98 GiB: G4 or nothing.
          [ "$GPU" = "G4" ] || { echo "ENGINE=maya profiles only run on G4 (got --gpu $GPU)" >&2; exit 1; } ;;
   *)     echo "Profile $PROFILE has unknown ENGINE=$ENGINE" >&2; exit 1 ;;
@@ -142,7 +144,7 @@ provision() {
   while [ "$try" -le 4 ]; do
     rc=0
     if [ "$ENGINE" = maya ]; then
-      ssh_colab "NO_COLOR=1 bash -s -- $(printf '%q ' "$HF_REPO" "$MODEL_DIR" "$CTX" "$SPEC_MIN_P" "$TIER" 0)" \
+      ssh_colab "NO_COLOR=1 bash -s -- $(printf '%q ' "$HF_REPO" "$MODEL_DIR" "$CTX" "$SPEC_MIN_P" "$TIER" 0 "$MAYA_COMMIT")" \
         < "$SCRIPT_DIR/remote/provision-maya.sh" || rc=$?
     else
       ssh_colab "bash -s -- $(printf '%q ' "$HF_REPO" "$HF_FILE" "$MODEL_NAME" "$CTX" "$LLAMA_TAG" "$MMPROJ_FILE" "$EXTRA_ARGS" "$REMOTE_PORT")" \

@@ -210,6 +210,7 @@ Environment variables:
 | variable | default | |
 |---|---|---|
 | `LLAMA_TAG` | `b12816` | pinned llama.cpp release |
+| `MAYA_COMMIT` | `38f1b77…` (v1.1.86) | pinned Project Maya version for the GLM-5.3 profiles. Must be a full 40-character commit hash |
 | `COLAB_BIN` | `~/.local/bin/colab` | Colab CLI path |
 | `COLAB_SSH_KEY` | `~/.ssh/id_ed25519_colab` | SSH key |
 | `COLAB_MAX_ATTEMPTS` | `0` (unlimited) | give up after N capacity retries |
@@ -293,7 +294,7 @@ their Hugging Face authors, under their licenses.
 
 ## Credits and license
 
-- [alesha-pro/tools `colab-g4-glm53`](https://github.com/alesha-pro/tools/tree/main/colab-g4-glm53) (MIT): the original single-model G4 launcher this project grew from. `remote/provision-maya.sh` is a port of its remote setup script with two config changes (an int8 KV cache and `fit_max_tokens`), and the retry, tunnel and keep-alive design come from it.
+- [alesha-pro/tools `colab-g4-glm53`](https://github.com/alesha-pro/tools/tree/main/colab-g4-glm53) (MIT): the original single-model G4 launcher this project grew from. `remote/provision-maya.sh` is a port of its remote setup script with a pinned Maya version and two config changes (an int8 KV cache and `fit_max_tokens`), and the retry, tunnel and keep-alive design come from it.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server`, [Project Maya](https://github.com/mw00/project-maya), [google-colab-cli](https://github.com/googlecolab/google-colab-cli).
 - Model builds by huihui-ai, mradermacher, MikeRoz, groxaxo, tachyphylaxis, and the Qwen, Zhipu (GLM) and Google (Gemma) teams.
 

@@ -2,10 +2,10 @@
 # shellcheck disable=SC2034
 # Runs ON a Colab G4 (piped over SSH by start.sh) for ENGINE=maya profiles.
 # Port of the remote half of alesha-pro/tools colab-g4-glm53/start.sh (MIT, commit f097202), with
-# two config changes (int8 KV cache, fit_max_tokens):
+# a pinned Maya version and two config changes (int8 KV cache, fit_max_tokens):
 # builds Project Maya for sm_120, downloads + packs an EXL3 GLM-5.3-Flash quant + DFlash2 drafter,
 # starts the OpenAI/Anthropic server on 127.0.0.1:8090.
-# Args: HF_REPO MODEL_DIR CTX SPEC_MIN_P TIER IS_TTY
+# Args: HF_REPO MODEL_DIR CTX SPEC_MIN_P TIER IS_TTY MAYA_COMMIT
 set -euo pipefail
 HF_REPO="$1"
 MODEL_DIR="$2"
@@ -13,6 +13,7 @@ CTX="$3"
 SPEC_MIN_P="$4"
 TIER="$5"
 IS_TTY="${6:-0}"
+MAYA_COMMIT="${7:?missing MAYA_COMMIT}"
 [ -n "${NO_COLOR:-}" ] && IS_TTY=0
 
 if [ "$IS_TTY" -eq 1 ]; then
@@ -117,11 +118,17 @@ fi
 
 step_header 2 "Building Project Maya (CUDA sm_120)"
 cd /content
-if [ ! -f /content/project-maya/CMakeLists.txt ]; then
-  rm -rf /content/project-maya
-  run_with_spinner "Cloning Project Maya..." /content/maya-build.log \
-    git clone --depth 1 https://github.com/mw00/project-maya.git /content/project-maya || \
-    fail_with_log "Failed to clone Project Maya." /content/maya-build.log 50
+fetch_maya() {
+  git init -q /content/project-maya &&
+    git -C /content/project-maya fetch -q --depth 1 https://github.com/mw00/project-maya.git "$MAYA_COMMIT" &&
+    git -C /content/project-maya checkout -q --detach FETCH_HEAD
+}
+# A missing or different Maya version: fetch the pinned one, which also drops the old build. Packs are
+# made by Maya's tools, so they are rebuilt too. The downloaded weights are kept.
+if [ "$(git -C /content/project-maya rev-parse HEAD 2>/dev/null)" != "$MAYA_COMMIT" ]; then
+  rm -rf /content/project-maya /content/models/MikeRoz-*/pack
+  run_with_spinner "Fetching Project Maya ${MAYA_COMMIT:0:7}..." /content/maya-build.log fetch_maya || \
+    fail_with_log "Failed to fetch Project Maya." /content/maya-build.log 50
 fi
 cd /content/project-maya
 
@@ -129,13 +136,13 @@ build_maya() {
   python3 -c 'import setup as S; S.get_llama_cpp()'
   cmake -G Ninja -S . -B build \
     -DCMAKE_BUILD_TYPE=Release \
-    -DSTRATA_ENABLE_CUDA=ON \
+    -DMAYA_ENABLE_CUDA=ON \
     -DCMAKE_CUDA_ARCHITECTURES=120 \
-    -DSTRATA_NATIVE_EXPERTS=ON \
-    -DSTRATA_BUILD_TESTS=OFF \
+    -DMAYA_NATIVE_EXPERTS=ON \
+    -DMAYA_BUILD_TESTS=OFF \
     -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
     -DCUDAToolkit_ROOT=/usr/local/cuda \
-    -DSTRATA_GGML_DIR=/content/project-maya/third_party/llama.cpp
+    -DMAYA_GGML_DIR=/content/project-maya/third_party/llama.cpp
   cmake --build build --target maya -j 24
 }
 

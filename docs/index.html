@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>colab-serve: your own GPU LLM endpoint, rented from Google Colab</title>
+<meta name="description" content="One command rents a Google Colab GPU (T4 to a 96 GB G4) and serves an open-weight LLM as a private OpenAI- and Anthropic-compatible endpoint on 127.0.0.1. One more command stops the billing.">
+<meta property="og:title" content="colab-serve: no GPU? Borrow Google's.">
+<meta property="og:description" content="Rent a Colab GPU for an hour and use it as your own private LLM endpoint. Works with Claude Code, OpenAI SDKs and any OpenAI-compatible tool.">
+<meta property="og:image" content="https://nemke82.github.io/colab-serve/assets/colab-serve.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #17181b; --muted: #5d626b; --line: #e3e1dc; --card: #ffffff; --code: #f1efea;
+    --accent: #b86e00; --accent-strong: #e8710a; --ok: #1f8a4c; --term: #14161a; --term-fg: #e9ecf1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d0e11; --fg: #eef0f3; --muted: #9aa0aa; --line: #262a31; --card: #14161a; --code: #1b1e23;
+      --accent: #f9ab00; --accent-strong: #f9ab00; --ok: #5fd38d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d0e11; --fg: #eef0f3; --muted: #9aa0aa; --line: #262a31; --card: #14161a; --code: #1b1e23;
+    --accent: #f9ab00; --accent-strong: #f9ab00; --ok: #5fd38d;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.65 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 56rem; margin: 0 auto; padding: 0 16px 5rem; }
+  a { color: var(--accent); }
+  code, pre, kbd { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-ligatures: none; }
+  code { background: var(--code); border-radius: 5px; padding: .08rem .35rem; font-size: .88em; overflow-wrap: anywhere; }
+  pre { background: var(--term); color: var(--term-fg); border-radius: 12px; padding: 1rem 1.15rem; overflow-x: auto;
+    font-size: .86rem; line-height: 1.6; margin: .9rem 0 1.2rem; }
+  pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+  pre .c { color: #8b919c; }
+  pre .p { color: #f9ab00; }
+
+  nav.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0; }
+  .brand { white-space: nowrap; font-weight: 800; font-size: 1.15rem; letter-spacing: -.02em; color: var(--fg); text-decoration: none; }
+  .brand span { color: var(--accent-strong); }
+  nav.top .links { display: flex; gap: 1.1rem; font-size: .95rem; flex-wrap: wrap; }
+  nav.top .links a { color: var(--muted); text-decoration: none; }
+  nav.top .links a:hover { color: var(--fg); }
+
+  .hero { padding: 2.5rem 0 1rem; }
+  h1 { font-size: clamp(2.2rem, 7vw, 3.8rem); line-height: 1.04; letter-spacing: -.04em; margin: 0 0 1rem; font-weight: 800; }
+  h1 span { color: var(--accent-strong); }
+  .lead { font-size: 1.2rem; color: var(--muted); max-width: 44rem; margin: 0 0 1.6rem; }
+  .cta { display: flex; gap: .75rem; flex-wrap: wrap; margin-bottom: 2rem; }
+  .btn { display: inline-block; padding: .7rem 1.25rem; border-radius: 10px; font-weight: 600; text-decoration: none; }
+  .btn.primary { background: var(--accent-strong); color: #1a1200; }
+  .btn.ghost { border: 1px solid var(--line); color: var(--fg); }
+  .btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  video { width: 100%; height: auto; aspect-ratio: 16/9; display: block; border-radius: 14px; border: 1px solid var(--line); background: #0d0e11; }
+
+  h2 { font-size: 1.7rem; letter-spacing: -.025em; margin: 3.6rem 0 .6rem; line-height: 1.2; }
+  h3 { font-size: 1.1rem; margin: 1.8rem 0 .4rem; }
+  .kicker { color: var(--accent); font: 600 .8rem "JetBrains Mono", monospace; text-transform: uppercase; letter-spacing: .08em; margin-top: 3.6rem; }
+  .kicker + h2 { margin-top: .3rem; }
+  p { margin: .6rem 0; }
+  ul, ol { padding-left: 1.3rem; }
+  li { margin: .35rem 0; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr)); gap: 12px; margin: 1.2rem 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.05rem 1.15rem; }
+  .card h3 { margin: 0 0 .3rem; font-size: 1rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .95rem; }
+
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: stretch; margin: 1.2rem 0; }
+  .flow .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; font-size: .93rem; }
+  .flow .box b { display: block; margin-bottom: .35rem; }
+  .flow .box ol { margin: 0; padding-left: 1.1rem; color: var(--muted); }
+  .flow .arrow { align-self: center; text-align: center; color: var(--muted); font: 500 .8rem "JetBrains Mono", monospace; }
+  .flow .arrow div { font-size: 1.6rem; color: var(--accent-strong); line-height: 1; }
+  @media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .flow .arrow div { transform: rotate(90deg); } }
+
+  .req { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 1.2rem 0; }
+  .req .row { display: grid; grid-template-columns: 13rem 1fr; gap: 1rem; padding: 1rem 1.15rem; border-top: 1px solid var(--line); background: var(--card); }
+  .req .row:first-child { border-top: 0; }
+  .req .row > div:first-child { font-weight: 600; }
+  .req .row p, .req .row ul { margin: .2rem 0; color: var(--muted); font-size: .95rem; }
+  .req .tag { display: inline-block; font: 600 .7rem "JetBrains Mono", monospace; padding: .1rem .45rem; border-radius: 5px;
+    background: var(--code); color: var(--accent); margin-top: .35rem; }
+  @media (max-width: 640px) { .req .row { grid-template-columns: 1fr; gap: .2rem; } }
+
+  .agent { border: 1px solid var(--accent-strong); border-radius: 14px; padding: 1.3rem 1.3rem 1rem; margin: 1.2rem 0;
+    background: color-mix(in srgb, var(--accent-strong) 6%, var(--card)); }
+  .agent h3 { margin-top: 0; }
+  .agents { display: flex; flex-wrap: wrap; gap: .45rem; margin: .5rem 0 1rem; }
+  .agents span { border: 1px solid var(--line); background: var(--card); border-radius: 20px; padding: .15rem .7rem; font-size: .85rem; }
+  .prompt { position: relative; }
+  .prompt pre { white-space: pre-wrap; padding-right: 5.5rem; }
+  @media (max-width: 640px) { .prompt pre { padding-right: 1.15rem; padding-top: 2.9rem; } }
+  .copy { position: absolute; top: .6rem; right: .6rem; border: 1px solid #3a3f48; background: #1f2228; color: #e9ecf1;
+    border-radius: 8px; padding: .3rem .7rem; font: 600 .8rem Inter, sans-serif; cursor: pointer; }
+  .copy:focus-visible { outline: 2px solid #f9ab00; }
+
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 3rem; margin: 1.6rem 0; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: .05rem; width: 2rem; height: 2rem; border-radius: 50%;
+    background: var(--accent-strong); color: #1a1200; font-weight: 800; display: grid; place-items: center; font-size: .95rem; }
+  .steps > li > b { display: block; font-size: 1.05rem; }
+
+  .table { overflow-x: auto; margin: 1rem 0; border: 1px solid var(--line); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; background: var(--card); }
+  th, td { text-align: left; padding: .6rem .8rem; border-top: 1px solid var(--line); vertical-align: top; }
+  thead th { border-top: 0; color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+  td code { white-space: nowrap; }
+  .wrap td code { white-space: normal; }
+
+  .warn { border-left: 4px solid var(--accent-strong); background: var(--card); border-radius: 0 10px 10px 0; padding: .8rem 1rem; margin: 1rem 0; }
+  .warn p { margin: .2rem 0; }
+  footer { margin-top: 4rem; padding-top: 1.3rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
+  footer p { margin: .35rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <nav class="top" aria-label="Main">
+    <a class="brand" href="#">colab<span>-serve</span></a>
+    <div class="links">
+      <a href="#requirements">Requirements</a>
+      <a href="#agent">Agent setup</a>
+      <a href="#manual">Manual setup</a>
+      <a href="#profiles">Profiles</a>
+      <a href="#reference">Reference</a>
+      <a href="https://github.com/nemke82/colab-serve">GitHub</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <h1>No GPU? <span>Borrow Google's.</span></h1>
+    <p class="lead">colab-serve rents a GPU from Google Colab, from a 16 GB T4 to a 96 GB RTX PRO 6000 Blackwell, and serves an
+      open-weight LLM on it as your own private endpoint at <code>127.0.0.1:18200</code>. It speaks the OpenAI and the Anthropic API,
+      so Claude Code, OpenAI SDKs and most AI tools work with it as they are. One command starts it, one command stops the billing.</p>
+    <div class="cta">
+      <a class="btn primary" href="#agent">Let your agent set it up</a>
+      <a class="btn ghost" href="#manual">Set it up yourself</a>
+      <a class="btn ghost" href="https://github.com/nemke82/colab-serve">View on GitHub</a>
+    </div>
+    <video controls playsinline preload="metadata" poster="assets/colab-serve.jpg" width="1920" height="1080"
+      aria-label="A 20-second overview: start.sh rents a Colab GPU, the endpoint is ready on localhost, stop.sh ends the billing">
+      <source src="https://github.com/user-attachments/assets/a4ca232f-390a-4726-b5e7-90ae430bc54d" type="video/mp4">
+      <source src="assets/colab-serve.mp4" type="video/mp4">
+      <a href="https://github.com/user-attachments/assets/a4ca232f-390a-4726-b5e7-90ae430bc54d">Watch the 20-second overview</a>
+    </video>
+  </section>
+
+  <p class="kicker">What it is</p>
+  <h2>A dedicated cloud GPU, by the hour, that only you can reach</h2>
+  <p>Google Colab is usually a notebook in the browser. Behind it is a virtual machine with a real GPU, and Google's
+    <a href="https://github.com/googlecolab/google-colab-cli">Colab CLI</a> can rent one from your terminal and open an SSH connection to it.
+    colab-serve automates the rest: it picks the GPU, installs an inference server, downloads the model and connects it to
+    your computer through an SSH tunnel.</p>
+  <pre><code><span class="p">$</span> ./start.sh glm47flash-l4 --bg     <span class="c"># about 5 minutes later:</span>
+== READY: glm-4.7-flash-abliterated (glm47flash-l4 on Colab L4, ctx 32768) ==
+  OpenAI     http://127.0.0.1:18200/v1   (key: any string, e.g. sk-local)
+  Anthropic  http://127.0.0.1:18200      (/v1/messages)
+  Web UI     http://127.0.0.1:18200/
+
+<span class="p">$</span> ./stop.sh                          <span class="c"># tunnel closed, VM released, billing back to 0.00/hr</span></code></pre>
+
+  <div class="grid">
+    <div class="card"><h3>No hardware to buy</h3><p>An L4 with 24 GB, an H100 with 80 GB or a G4 with 96 GB, paid by the hour from your
+      Colab compute units, and only while it runs.</p></div>
+    <div class="card"><h3>Private by design</h3><p>The server listens on 127.0.0.1 inside the VM and is reached only through an SSH
+      tunnel to 127.0.0.1 on your computer. There is no public URL.</p></div>
+    <div class="card"><h3>Drop-in for your tools</h3><p>OpenAI-compatible and Anthropic-compatible APIs plus a chat web UI. Existing
+      clients need only a new base URL.</p></div>
+    <div class="card"><h3>15 ready profiles</h3><p>Qwen 3.5, GLM 4.x and 5.3 and Gemma 4, each sized for its GPU. Any other GGUF
+      model on Hugging Face takes a six-line file.</p></div>
+    <div class="card"><h3>Billing safety</h3><p><code>stop.sh</code> ends the session and lists anything still billing on your
+      account, including leaked VMs that Colab's own CLI cannot see.</p></div>
+    <div class="card"><h3>Waits for capacity</h3><p>When Google has no GPU free, it retries with growing delays. Real errors such
+      as quota or plan limits stop it at once.</p></div>
+  </div>
+
+  <h3>How it works</h3>
+  <div class="flow">
+    <div class="box"><b>Your computer</b><ol>
+      <li><code>start.sh</code> asks Colab for a GPU VM</li>
+      <li>sends the setup script over SSH</li>
+      <li><code>tunnel.sh</code> forwards 127.0.0.1:18200</li>
+      <li>your tools call 127.0.0.1:18200</li></ol></div>
+    <div class="arrow"><div>⇄</div>SSH via<br>Colab proxy</div>
+    <div class="box"><b>Colab VM with a GPU</b><ol>
+      <li>checks the GPU with <code>nvidia-smi</code></li>
+      <li>installs llama.cpp (or Project Maya for GLM-5.3)</li>
+      <li>downloads the model from Hugging Face</li>
+      <li>serves it on the VM's 127.0.0.1 only</li></ol></div>
+  </div>
+  <p>Models download on Google's side at datacenter speed, so nothing large goes through your own connection. Colab wipes the
+    VM's disk when it stops, so every start downloads the model again. That is why a start takes minutes, and those minutes are billed.</p>
+  <div class="grid">
+    <div class="card"><h3>Capacity</h3><p>On "503, no capacity", <code>start.sh</code> waits 30 to 120 s with jitter and tries again,
+      without limit (Ctrl+C gives up). 401, 403, 429, quota or "too many sessions" stop it at once, so it never hammers the API.</p></div>
+    <div class="card"><h3>Provisioning</h3><p>The setup runs in one SSH session and is retried up to 4 times if the connection drops.
+      If the VM itself disappears, a new one is requested.</p></div>
+    <div class="card"><h3>Tunnel</h3><p>Uses SSH keep-alives and reconnects by itself 3 s after a drop. <code>./tunnel.sh</code>
+      reopens it to a VM that is still running.</p></div>
+    <div class="card"><h3>Engines</h3><p>Most profiles use llama.cpp's prebuilt CUDA 12.8 <code>llama-server</code>, which covers every
+      Colab GPU from the T4 (sm_75) to the G4 (sm_120), with no build step. The GLM-5.3 profiles use Project Maya with EXL3 weights.</p></div>
+  </div>
+
+  <p class="kicker" id="requirements">Before you start</p>
+  <h2>Requirements</h2>
+  <div class="req">
+    <div class="row"><div>A Google account with Colab compute units<br><span class="tag">required</span></div><div>
+      <p>A paid Colab plan that includes compute units: Colab Pro, Google AI Pro or Google AI Ultra. The L4, A100, H100 and G4 GPUs
+        need a paid plan; a T4 may also be available on lower tiers.</p>
+      <p>Every GPU uses compute units per hour while its VM exists, whether you send it requests or not. The rates differ per GPU,
+        roughly T4 &lt; L4 &lt;&lt; A100 &lt; G4 ≈ H100, and Google changes them over time. A G4 uses about 10 units an hour.
+        <code>colab usage</code> shows your balance and the current rate.</p></div></div>
+    <div class="row"><div>Linux or macOS<br><span class="tag">required</span></div><div>
+      <p>Any ordinary computer: the GPU work happens at Google. You need <code>bash</code>, <code>ssh</code>,
+        <code>ssh-keygen</code>, <code>curl</code> and <code>python3</code>, which come with macOS and most Linux distributions.
+        No local GPU, no Docker and no disk space for models.</p></div></div>
+    <div class="row"><div>Google's Colab CLI<br><span class="tag">required</span></div><div>
+      <p><a href="https://github.com/googlecolab/google-colab-cli">google-colab-cli</a> (the <code>colab</code> command), installed
+        with <code>uv</code> or <code>pipx</code> and signed in once with <code>colab login</code>. The login opens a Google
+        sign-in in your browser, so it must run in a real, interactive terminal. The scripts look for <code>colab</code>
+        at <code>~/.local/bin/colab</code>; set <code>COLAB_BIN</code> if yours is elsewhere.</p></div></div>
+    <div class="row"><div>An SSH key<br><span class="tag">automatic</span></div><div>
+      <p>The first run creates <code>~/.ssh/id_ed25519_colab</code> if it does not exist. Set <code>COLAB_SSH_KEY</code> to use another one.</p></div></div>
+    <div class="row"><div>Hugging Face<br><span class="tag">not needed</span></div><div>
+      <p>No account or token. The models come from public Hugging Face repositories. Gated repositories are not supported yet,
+        because no token is sent to the VM.</p></div></div>
+    <div class="row"><div>A client for the endpoint<br><span class="tag">optional</span></div><div>
+      <p>Anything that speaks the OpenAI or Anthropic API: Claude Code, the OpenAI Python or JS SDK, aider, Open WebUI, LangChain,
+        or just <code>curl</code>. The built-in web UI needs only your browser.</p></div></div>
+  </div>
+
+  <p class="kicker" id="agent">The fast way</p>
+  <h2>Let your coding agent set it up</h2>
+  <p>colab-serve is a few shell scripts and a README, which is exactly what coding agents handle well. Claude Code, Codex or any
+    other popular agent CLI can check your tools, install the Colab CLI, clone the project, start a GPU, test the endpoint, connect
+    your tools to it and shut it down again. You do two things yourself: sign in to Google, and decide which GPU to pay for.</p>
+
+  <div class="agent">
+    <h3>Works with the agent you already use</h3>
+    <div class="agents"><span>Claude Code</span><span>Codex CLI</span><span>Gemini CLI</span><span>opencode</span><span>Cursor</span><span>GitHub Copilot CLI</span><span>aider</span></div>
+    <p>Open your agent in an empty folder and paste this:</p>
+    <div class="prompt">
+      <pre><code id="agent-prompt">Set up colab-serve (https://github.com/nemke82/colab-serve) for me. Read its README first.
+
+1. Check that I have bash, ssh, ssh-keygen, curl and python3.
+2. Install Google's Colab CLI with `uv tool install google-colab-cli` (or `pipx install google-colab-cli`) if `colab` is missing.
+3. Ask me to run `colab login` myself in an interactive terminal (it opens a Google sign-in). Then run `colab usage` to confirm it works.
+4. Clone the repository and run `./start.sh --list`. Recommend a profile for what I want to do, and ask me before starting any GPU, because it bills compute units by the hour.
+5. Start it with `./start.sh &lt;profile&gt; --bg` and test it with `curl -s -m 10 http://127.0.0.1:18200/v1/models`.
+6. Show me how to point my tools at the endpoint. For Claude Code, use the separate `CLAUDE_CONFIG_DIR` command that the README gives.
+7. When I say I'm done, run `./stop.sh` and confirm that it reports `Usage rate: 0.00/hr`.</code></pre>
+      <button class="copy" type="button" data-copy="agent-prompt">Copy</button>
+    </div>
+    <p><b>Signing in from inside an agent.</b> Agents cannot complete Google's sign-in for you. In Claude Code, type
+      <code>! colab login</code> at the prompt: the <code>!</code> runs it in your session, interactively. In other agents, run it in a
+      second terminal.</p>
+    <p><b>Keep your agent and the rented model apart.</b> The agent you use to set things up runs on its usual service. If you then
+      point Claude Code at the Colab model, use the separate config the README gives (<code>CLAUDE_CONFIG_DIR=~/.claude-colab</code>),
+      so your normal memory, instructions and MCP servers are not sent to the VM.</p>
+  </div>
+
+  <p class="kicker" id="manual">Step by step</p>
+  <h2>Set it up manually</h2>
+  <ol class="steps">
+    <li><b>Install the Colab CLI</b>
+      <pre><code>uv tool install google-colab-cli     <span class="c"># or: pipx install google-colab-cli</span></code></pre>
+      No <code>uv</code>? <code>curl -LsSf https://astral.sh/uv/install.sh | sh</code>, or use <code>pipx</code> from your package manager.</li>
+    <li><b>Sign in to Google</b>
+      <pre><code>colab login     <span class="c"># in a real terminal: it opens a Google sign-in</span>
+colab usage     <span class="c"># prints your compute-unit balance</span></code></pre></li>
+    <li><b>Get colab-serve</b>
+      <pre><code>git clone https://github.com/nemke82/colab-serve.git
+cd colab-serve
+./start.sh --list     <span class="c"># the 15 profiles, with GPU and model</span></code></pre></li>
+    <li><b>Start a GPU and a model</b>
+      <pre><code>./start.sh qwen9b-t4 --bg          <span class="c"># cheapest smoke test, T4</span>
+./start.sh glm47flash-l4 --bg      <span class="c"># recommended start: good at tools and coding, L4</span></code></pre>
+      With <code>--bg</code> the script returns when the endpoint answers. Expect about 2 to 5 minutes on a T4 or L4,
+      5 to 10 for the 70 to 100 GB models and 10 to 12 for GLM-5.3. If Google has no GPU free, it waits and retries; Ctrl+C gives up.</li>
+    <li><b>Check that it answers</b>
+      <pre><code>curl -s -m 10 http://127.0.0.1:18200/v1/models</code></pre>
+      Or open <a href="http://127.0.0.1:18200/">http://127.0.0.1:18200/</a> for the chat web UI.</li>
+    <li><b>Use it from your tools</b> (next section)</li>
+    <li><b>Stop the billing</b>
+      <pre><code>./stop.sh     <span class="c"># closes the tunnel, releases the VM, shows usage and any leaked VMs</span></code></pre>
+      Check that it reports <code>Usage rate: 0.00/hr</code>.</li>
+  </ol>
+
+  <h2>Use the endpoint</h2>
+  <div class="table"><table>
+    <tbody>
+      <tr><td>OpenAI base URL</td><td><code>http://127.0.0.1:18200/v1</code></td></tr>
+      <tr><td>Anthropic base URL</td><td><code>http://127.0.0.1:18200</code> (<code>/v1/messages</code>)</td></tr>
+      <tr><td>Web UI</td><td><code>http://127.0.0.1:18200/</code></td></tr>
+      <tr><td>API key</td><td>any non-empty string, such as <code>sk-local</code></td></tr>
+      <tr><td>Model name</td><td>the profile's model name, also listed by <code>/v1/models</code></td></tr>
+    </tbody>
+  </table></div>
+  <h3>OpenAI SDKs and tools</h3>
+  <pre><code>export OPENAI_BASE_URL=http://127.0.0.1:18200/v1
+export OPENAI_API_KEY=sk-local</code></pre>
+  <h3>Claude Code</h3>
+  <p>When the tunnel opens, <code>start.sh</code> prints the exact command for the profile you started. For <code>glm47flash-l4</code> (32K context):</p>
+  <pre><code>CLAUDE_CONFIG_DIR=~/.claude-colab ANTHROPIC_API_KEY= \
+ANTHROPIC_BASE_URL=http://127.0.0.1:18200 ANTHROPIC_AUTH_TOKEN=sk-local \
+ANTHROPIC_MODEL=glm-4.7-flash-abliterated ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-4.7-flash-abliterated \
+CLAUDE_CODE_MAX_CONTEXT_TOKENS=32768 CLAUDE_CODE_MAX_OUTPUT_TOKENS=4096 \
+claude --permission-mode manual</code></pre>
+  <p>It only applies to that run: plain <code>claude</code> still uses your normal account. The first start asks for a theme,
+    shows security notes, then asks whether you trust the folder: <b>"No, exit" is selected by default, so choose "Yes, I trust this folder".</b></p>
+  <p>For another profile, change both model names and set <code>CLAUDE_CODE_MAX_CONTEXT_TOKENS</code> to its context: 32K = <code>32768</code>,
+    64K = <code>65536</code>, 128K = <code>131072</code>. <b>At 64K or more, leave out <code>CLAUDE_CODE_MAX_OUTPUT_TOKENS</code>.</b></p>
+  <div class="table"><table>
+    <thead><tr><th>Setting</th><th>Why it is there</th></tr></thead>
+    <tbody>
+      <tr><td><code>CLAUDE_CONFIG_DIR</code></td><td><b>Privacy.</b> Your normal Claude Code memory, instructions and MCP servers can hold private
+        data, and Claude Code would send it to the Colab VM. This uses a separate config that starts empty.</td></tr>
+      <tr><td><code>ANTHROPIC_API_KEY=</code></td><td>keeps a real API key in your terminal from being used</td></tr>
+      <tr><td><code>ANTHROPIC_DEFAULT_HAIKU_MODEL</code></td><td>the model for Claude Code's background tasks (replaces the deprecated <code>ANTHROPIC_SMALL_FAST_MODEL</code>)</td></tr>
+      <tr><td><code>CLAUDE_CODE_MAX_CONTEXT_TOKENS</code></td><td>Claude Code doesn't know these models; with an unknown model name it assumed
+        <b>1M tokens</b> in our test. It must match the server, or long chats fail.</td></tr>
+      <tr><td><code>CLAUDE_CODE_MAX_OUTPUT_TOKENS=4096</code></td><td><b>32K profiles only.</b> Claude Code's own instructions took about 11K tokens in
+        our test, and it reserves room for its reply. On a small task at 32K it compacted the chat 3 times by default and 0 times with this.
+        A single reply, including a file it writes, can then be at most 4,096 tokens.</td></tr>
+      <tr><td><code>--permission-mode manual</code></td><td>A new config can start in <b>auto mode</b>, which approves low-risk actions by itself, and
+        here the same uncensored model may be doing those checks. Check that the status line says "manual mode on".</td></tr>
+    </tbody>
+  </table></div>
+  <div class="warn"><p><b>This isn't a sandbox.</b> Claude Code has the same access to your files as you do, and whatever it reads goes to the
+    Colab VM. It can still load <code>CLAUDE.md</code> files and project settings from the current folder and the folders above it.
+    Use an empty folder or a project you're happy to share.</p></div>
+
+  <p class="kicker" id="profiles">Models</p>
+  <h2>Pick a profile</h2>
+  <p>A profile is a GPU plus a model that fits it. All 15 bundled profiles are abliterated (uncensored) community builds. Sizes are the
+    weight files only, and the context is the default, which <code>--ctx</code> changes. <code>./start.sh --list</code> prints them.</p>
+  <h3>Light: T4 and L4</h3>
+  <div class="table"><table>
+    <thead><tr><th>Profile</th><th>GPU</th><th>Model</th><th>Quant</th><th>Ctx</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td><code>qwen9b-t4</code></td><td>T4 16 GB</td><td>Qwen3.5-9B</td><td>Q6_K, 7.4 GB</td><td>64K</td><td>cheapest</td></tr>
+      <tr><td><code>glm46v-t4</code></td><td>T4 16 GB</td><td>GLM-4.6V-Flash 9B</td><td>Q6_K, 8.3 GB + mmproj</td><td>32K</td><td><b>vision</b> input</td></tr>
+      <tr><td><code>qwen35b-l4</code></td><td>L4 24 GB</td><td>Qwen3.5-35B-A3B MoE</td><td>i1-IQ4_XS, 18.7 GB</td><td>32K</td><td>fast, 3B active</td></tr>
+      <tr><td><code>glm47flash-l4</code></td><td>L4 24 GB</td><td>GLM-4.7-Flash 30B-A3B MoE</td><td>i1-Q4_K_M, 18.1 GB</td><td>32K</td><td><b>recommended start</b>: strong tool use, tiny KV cache</td></tr>
+      <tr><td><code>gemma26b-l4</code></td><td>L4 24 GB</td><td>Gemma-4-26B-A4B-it MoE</td><td>UD-Q4_K_M, 16.9 GB</td><td>32K</td><td>another model family</td></tr>
+      <tr><td><code>qwen27b-l4</code></td><td>L4 24 GB</td><td>Qwen3.5-27B dense</td><td>i1-Q4_K_S, 15.6 GB</td><td>32K</td><td>slower, dense</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Mid: A100 and H100</h3>
+  <div class="table"><table>
+    <thead><tr><th>Profile</th><th>GPU</th><th>Model</th><th>Quant</th><th>Ctx</th></tr></thead>
+    <tbody>
+      <tr><td><code>qwen35b-a100</code></td><td>A100 40 GB</td><td>Qwen3.5-35B-A3B</td><td>i1-Q6_K, 28.5 GB</td><td>128K</td></tr>
+      <tr><td><code>glm47flash-a100</code></td><td>A100 40 GB</td><td>GLM-4.7-Flash</td><td>i1-Q6_K, 24.6 GB</td><td>128K</td></tr>
+      <tr><td><code>glm45air-h100</code></td><td>H100 80 GB</td><td>GLM-4.5-Air 106B-A12B</td><td>Q3_K_M, 57 GB (split)</td><td>64K</td></tr>
+      <tr><td><code>qwen122b-h100</code></td><td>H100 80 GB</td><td>Qwen3.5-122B-A10B</td><td>i1-Q4_K_S, 69.6 GB</td><td>64K</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Heavy: G4 (RTX PRO 6000 Blackwell, 96 GB)</h3>
+  <div class="table"><table>
+    <thead><tr><th>Profile</th><th>Model</th><th>Quant</th><th>Ctx</th><th>Engine</th></tr></thead>
+    <tbody>
+      <tr><td><code>glm45air-g4</code></td><td>GLM-4.5-Air 106B-A12B</td><td>Q4_K_M, 73 GB (split)</td><td>64K</td><td>llama.cpp</td></tr>
+      <tr><td><code>qwen122b-g4</code></td><td>Qwen3.5-122B-A10B</td><td>i1-Q4_K_M, 74.2 GB</td><td>128K</td><td>llama.cpp</td></tr>
+      <tr><td><code>glm53-g4</code></td><td><b>GLM-5.3-Flash 321B-A18B</b> Uncensored</td><td>EXL3 2.51 bpw</td><td>128K</td><td>Maya, ~102 tok/s, fastest</td></tr>
+      <tr><td><code>glm53-g4-305</code></td><td>GLM-5.3-Flash 321B-A18B Uncensored</td><td>EXL3 3.05 bpw</td><td>128K</td><td>Maya, ~90 tok/s, balanced</td></tr>
+      <tr><td><code>glm53-g4-405</code></td><td>GLM-5.3-Flash 321B-A18B Uncensored</td><td>EXL3 4.05 bpw</td><td>128K</td><td>Maya, ~72 tok/s, best quality</td></tr>
+    </tbody>
+  </table></div>
+  <p><b>Why GLM-5.3 uses another engine.</b> The only uncensored GGUF of that model is a 1-bit quant, too lossy to be useful. These
+    profiles use <a href="https://github.com/mw00/project-maya">Project Maya</a> with EXL3 weights and a DFlash2 speculative drafter instead.
+    Maya is compiled for sm_120 and the weights take about 98 GiB, so they <b>only run on a G4</b> (<code>start.sh</code> refuses other GPUs).
+    A cold start takes 10 to 12 minutes. The KV cache is int8, and <code>--ctx 262144</code> also turns on KV streaming. The speeds above
+    were measured before the switch to int8. A higher bpw costs the same per hour, but starts and generates more slowly.</p>
+  <p><b>For coding agents</b>, pick a model that is good at tool calls, such as <code>glm47flash-*</code>, <code>qwen35b-*</code> or
+    <code>glm53-g4*</code>, with at least 32K of context. The 9B models work, but make more mistakes.</p>
+
+  <h3>Add your own model</h3>
+  <p>Any GGUF model on Hugging Face takes one small file, <code>profiles/&lt;name&gt;.env</code>:</p>
+  <pre><code>DESC="Mistral Small 3.2 24B, Q4_K_M on L4"
+GPU="L4"                               <span class="c"># T4 | L4 | A100 | H100 | G4</span>
+HF_REPO="bartowski/mistralai_Mistral-Small-3.2-24B-Instruct-2506-GGUF"
+HF_FILE="mistralai_Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf"
+MODEL_NAME="mistral-small-3.2"         <span class="c"># what clients send as "model"</span>
+CTX="32768"
+
+<span class="c"># optional</span>
+MMPROJ_FILE="mmproj-F16.gguf"          <span class="c"># vision projector from the same repo</span>
+EXTRA_ARGS="--temp 0.7 --top-p 0.95"   <span class="c"># extra llama-server flags</span></code></pre>
+  <ul>
+    <li><b>Split GGUFs:</b> set <code>HF_FILE</code> to the first shard (<code>…-00001-of-0000N.gguf</code>) and all shards are downloaded.</li>
+    <li><b>Sizing:</b> the weights plus the KV cache (q8_0) must fit in the GPU's memory. Leave about 15% headroom: T4 ≈ 15 GB usable,
+      L4 ≈ 22 GB, A100 ≈ 39 GB, H100 ≈ 79 GB, G4 ≈ 95 GB. If it fails to load, lower <code>CTX</code> or pick a smaller quant.</li>
+    <li><b>Gated repositories</b> aren't supported yet, because no Hugging Face token is sent to the VM.</li>
+  </ul>
+
+  <h2>Cost and billing safety</h2>
+  <div class="warn">
+    <p><b>A Colab VM bills compute units until it is released, whether you use it or not.</b> Always finish with
+      <code>./stop.sh</code> and check for <code>Usage rate: 0.00/hr</code>.</p>
+  </div>
+  <ul>
+    <li>Ctrl+C on a foreground tunnel only closes the tunnel. The VM keeps billing until <code>./stop.sh</code>.</li>
+    <li>The start-up time, while the model downloads and loads, is billed too.</li>
+    <li>When Google has no capacity, a request can rarely still create a VM that Colab's own CLI does not list. <code>stop.sh</code>
+      shows every VM on your account, and <code>./orphans.sh --kill &lt;endpoint&gt;</code> releases a leaked one.</li>
+    <li>G4 and H100 are scarce during US daytime. Late night or early morning US time, or a smaller GPU, usually works.</li>
+  </ul>
+
+  <h2>Good to know</h2>
+  <ul>
+    <li><b>The bundled models are abliterated.</b> These are community builds with the refusal behaviour removed and no safety tuning.
+      You are responsible for how you use them, and for the model licenses and
+      <a href="https://research.google.com/colaboratory/faq.html">Colab's terms</a>. colab-serve only automates infrastructure;
+      the weights come from their Hugging Face authors.</li>
+    <li><b>One SSH connection per VM.</b> Colab allows one, and the tunnel holds it. The README's troubleshooting table shows how to debug a running VM.</li>
+    <li><b>Run two models at once</b> with different <code>--session</code> names and <code>--port</code> numbers.</li>
+  </ul>
+
+  <p class="kicker" id="reference">Reference</p>
+  <h2>Commands and options</h2>
+  <div class="table"><table>
+    <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>./start.sh &lt;profile&gt; [options]</code></td><td>rent the GPU, set it up, open the tunnel</td></tr>
+      <tr><td><code>./start.sh --list</code></td><td>list the profiles</td></tr>
+      <tr><td><code>./stop.sh [SESSION] [PORT]</code></td><td>close the tunnel, stop the VM, show sessions, usage and leaked VMs</td></tr>
+      <tr><td><code>./tunnel.sh [SESSION] [PORT] [--bg]</code></td><td>reopen the tunnel to a VM that is still running</td></tr>
+      <tr><td><code>./orphans.sh</code></td><td>list every GPU assignment on your account</td></tr>
+      <tr><td><code>./orphans.sh --kill &lt;endpoint&gt;</code></td><td>release a leaked one</td></tr>
+    </tbody>
+  </table></div>
+  <h3><code>start.sh</code> options</h3>
+  <div class="table"><table>
+    <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>--gpu T4|L4|A100|H100|G4</code></td><td>from the profile</td><td>run a profile on another GPU (it must fit)</td></tr>
+      <tr><td><code>--ctx N</code></td><td>from the profile</td><td>context length</td></tr>
+      <tr><td><code>--port N</code></td><td><code>18200</code></td><td>local port</td></tr>
+      <tr><td><code>--session NAME</code></td><td><code>llm</code></td><td>Colab session name. Different names and ports run two models at once</td></tr>
+      <tr><td><code>--high-mem</code></td><td>off</td><td>ask for the high-RAM machine (T4, A100)</td></tr>
+      <tr><td><code>--bg</code></td><td>off</td><td>run the tunnel in the background and return once the endpoint answers</td></tr>
+      <tr><td><code>--no-wait</code></td><td>off</td><td>fail on 503 instead of waiting for capacity</td></tr>
+    </tbody>
+  </table></div>
+  <p>Without <code>--bg</code> the tunnel stays in the foreground. Ctrl+C closes the tunnel but <b>leaves the VM running</b>;
+    <code>./tunnel.sh</code> reconnects to it.</p>
+  <h3>Environment variables</h3>
+  <div class="table"><table>
+    <thead><tr><th>Variable</th><th>Default</th><th>What it sets</th></tr></thead>
+    <tbody>
+      <tr><td><code>LLAMA_TAG</code></td><td><code>b12816</code></td><td>pinned llama.cpp release</td></tr>
+      <tr><td><code>MAYA_COMMIT</code></td><td><code>38f1b77…</code> (v1.1.86)</td><td>pinned Project Maya version for GLM-5.3, a full 40-character commit hash</td></tr>
+      <tr><td><code>COLAB_BIN</code></td><td><code>~/.local/bin/colab</code></td><td>path of the Colab CLI</td></tr>
+      <tr><td><code>COLAB_SSH_KEY</code></td><td><code>~/.ssh/id_ed25519_colab</code></td><td>SSH key, created if missing</td></tr>
+      <tr><td><code>COLAB_MAX_ATTEMPTS</code></td><td><code>0</code> (unlimited)</td><td>give up after N capacity retries</td></tr>
+      <tr><td><code>COLAB_PY</code></td><td>the uv tool venv&#39;s python</td><td>Python of the Colab CLI install, used by <code>orphans.sh</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Troubleshooting</h2>
+  <div class="table wrap"><table>
+    <thead><tr><th>Symptom</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td><code>G4 busy (503)</code> loops for a long time</td><td>G4 and H100 are scarce during US daytime. Try late night or early morning US time, or a smaller GPU.</td></tr>
+      <tr><td><code>colab login</code> fails or hangs</td><td>Run it in a real interactive terminal, not through a wrapper without a TTY (in Claude Code: <code>! colab login</code>).</td></tr>
+      <tr><td><code>Colab refused (hard stop)</code></td><td>Quota, a plan that doesn&#39;t include that GPU, or a rate limit. Check <code>colab usage</code>.</td></tr>
+      <tr><td><code>llama-server exited during load</code></td><td>Usually out of memory: lower <code>--ctx</code> or use a smaller quant. The end of the VM&#39;s <code>/content/llm/server.log</code> is printed.</td></tr>
+      <tr><td>The endpoint hangs</td><td>Always use <code>curl -m &lt;seconds&gt;</code>. Check <code>/tmp/colab-serve-&lt;session&gt;-&lt;port&gt;.log</code>, then <code>./tunnel.sh llm 18200 --bg</code>.</td></tr>
+      <tr><td><code>Address already in use</code> on 18200</td><td>Another tunnel is open: <code>./stop.sh</code>, or use <code>--port</code>.</td></tr>
+      <tr><td><code>HTTP 429 Already-active SSH session</code></td><td>Colab allows <b>one SSH connection per VM</b> and the tunnel holds it. Debug through the kernel with <code>colab exec -s llm -f script.py</code>, or stop the tunnel first.</td></tr>
+      <tr><td>Debugging on the VM (tunnel closed)</td><td><code>ssh -i ~/.ssh/id_ed25519_colab -o "ProxyCommand=colab ssh --proxy-mode -s llm -i ~/.ssh/id_ed25519_colab" root@colab</code>, then <code>tail -f /content/llm/server.log</code> (Maya: <code>/content/maya-server.log</code>)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Credits</h2>
+  <ul>
+    <li><a href="https://github.com/alesha-pro/tools/tree/main/colab-g4-glm53">alesha-pro/tools <code>colab-g4-glm53</code></a> (MIT): the
+      single-model G4 launcher this project grew from. <code>remote/provision-maya.sh</code> is a port of its setup script with a pinned
+      Maya version, an int8 KV cache and <code>fit_max_tokens</code>, and the retry, tunnel and keep-alive design come from it.</li>
+    <li><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> <code>llama-server</code>, <a href="https://github.com/mw00/project-maya">Project Maya</a>
+      and <a href="https://github.com/googlecolab/google-colab-cli">google-colab-cli</a>.</li>
+    <li>Model builds by huihui-ai, mradermacher, MikeRoz, groxaxo, tachyphylaxis, and the Qwen, Zhipu (GLM) and Google (Gemma) teams.</li>
+  </ul>
+
+  <footer>
+    <p><a href="https://github.com/nemke82/colab-serve">colab-serve on GitHub</a> · MIT License · built on
+      <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, <a href="https://github.com/mw00/project-maya">Project Maya</a>
+      and <a href="https://github.com/googlecolab/google-colab-cli">google-colab-cli</a>.</p>
+    <p>An independent project, not affiliated with or endorsed by Google.</p>
+  </footer>
+</main>
+<script>
+  document.querySelectorAll("[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var text = document.getElementById(b.dataset.copy).innerText;
+      var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { b.textContent = "Select and copy"; });
+    });
+  });
+</script>
+</body>
+</html>

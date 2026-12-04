@@ -2,6 +2,13 @@
 
 **Rent a Google Colab GPU for an hour and use it as your own private LLM endpoint.**
 
+[![colab-serve: no GPU? Borrow Google's.](docs/assets/colab-serve.jpg)](https://nemke82.github.io/colab-serve/)
+
+https://github.com/user-attachments/assets/a4ca232f-390a-4726-b5e7-90ae430bc54d
+
+**[Read the full guide on the website](https://nemke82.github.io/colab-serve/)**: what it is, the requirements,
+how to let Claude Code, Codex or another coding agent set it all up for you, and every manual step.
+
 One command allocates a Colab GPU (T4, L4, A100, H100 or G4) and downloads an open-weight model.
 It starts an inference server and tunnels it to your laptop at `http://127.0.0.1:18200`. You get an
 **OpenAI-compatible** API, an **Anthropic-compatible** API (so Claude Code works) and a chat web UI.

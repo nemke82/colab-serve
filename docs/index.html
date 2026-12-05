@@ -6,7 +6,7 @@
 <title>colab-serve: your own GPU LLM endpoint, rented from Google Colab</title>
 <meta name="description" content="One command rents a Google Colab GPU (T4 to a 96 GB G4) and serves an open-weight LLM as a private OpenAI- and Anthropic-compatible endpoint on 127.0.0.1. One more command stops the billing.">
 <meta property="og:title" content="colab-serve: no GPU? Borrow Google's.">
-<meta property="og:description" content="Rent a Colab GPU for an hour and use it as your own private LLM endpoint. Works with Claude Code, OpenAI SDKs and any OpenAI-compatible tool.">
+<meta property="og:description" content="Rent a Colab GPU for an hour and use it as your own private LLM endpoint. Works with Claude Code, Codex, opencode, OpenAI SDKs and any OpenAI-compatible tool.">
 <meta property="og:image" content="https://nemke82.github.io/colab-serve/assets/colab-serve.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -125,9 +125,10 @@
     <a class="brand" href="#">colab<span>-serve</span></a>
     <div class="links">
       <a href="#requirements">Requirements</a>
-      <a href="#agent">Agent setup</a>
-      <a href="#manual">Manual setup</a>
+      <a href="#agent">Setup</a>
+      <a href="#agents">Coding agents</a>
       <a href="#profiles">Profiles</a>
+      <a href="#cost">Cost</a>
       <a href="#reference">Reference</a>
       <a href="https://github.com/nemke82/colab-serve">GitHub</a>
     </div>
@@ -137,7 +138,9 @@
     <h1>No GPU? <span>Borrow Google's.</span></h1>
     <p class="lead">colab-serve rents a GPU from Google Colab, from a 16 GB T4 to a 96 GB RTX PRO 6000 Blackwell, and serves an
       open-weight LLM on it as your own private endpoint at <code>127.0.0.1:18200</code>. It speaks the OpenAI and the Anthropic API,
-      so Claude Code, OpenAI SDKs and most AI tools work with it as they are. One command starts it, one command stops the billing.</p>
+      so Claude Code, Codex, opencode, OpenAI SDKs and most AI tools work with it as they are. One command starts it, one command
+      stops the billing. An L4 runs about <b>$0.15–0.17 an hour</b>, roughly a third of the cheapest on-demand L4 we found
+      elsewhere (<a href="#cost">how the price compares</a>).</p>
     <div class="cta">
       <a class="btn primary" href="#agent">Let your agent set it up</a>
       <a class="btn ghost" href="#manual">Set it up yourself</a>
@@ -176,6 +179,10 @@
       model on Hugging Face takes a six-line file.</p></div>
     <div class="card"><h3>Billing safety</h3><p><code>stop.sh</code> ends the session and lists anything still billing on your
       account, including leaked VMs that Colab's own CLI cannot see.</p></div>
+    <div class="card"><h3>Made for coding agents</h3><p>Run Claude Code, Codex, opencode or aider on a private model with no per-token
+      bill. Each needs only a base URL and a model name. <a href="#agents">Setup for each</a>.</p></div>
+    <div class="card"><h3>Cheap by the hour</h3><p>About $0.90–1.00 an hour for a 96 GB G4 in Colab compute units, against $1.69 for
+      the cheapest on-demand RTX PRO 6000 we found. <a href="#cost">Prices and caveats</a>.</p></div>
     <div class="card"><h3>Waits for capacity</h3><p>When Google has no GPU free, it retries with growing delays. Real errors such
       as quota or plan limits stop it at once.</p></div>
   </div>
@@ -305,6 +312,11 @@ cd colab-serve
   <h3>OpenAI SDKs and tools</h3>
   <pre><code>export OPENAI_BASE_URL=http://127.0.0.1:18200/v1
 export OPENAI_API_KEY=sk-local</code></pre>
+  <p class="kicker" id="agents">Coding agents</p>
+  <h2>Run your coding agent on it</h2>
+  <p>Pick a model that's good at tool calls, such as <code>glm47flash-*</code>, <code>qwen35b-*</code> or <code>glm53-g4*</code>,
+    with at least 32K context. Each agent below runs with its own empty config folder, so your normal memory, instructions
+    and MCP servers aren't sent to the Colab VM, and your normal setup is untouched.</p>
   <h3>Claude Code</h3>
   <p>When the tunnel opens, <code>start.sh</code> prints the exact command for the profile you started. For <code>glm47flash-l4</code> (32K context):</p>
   <pre><code>CLAUDE_CONFIG_DIR=~/.claude-colab ANTHROPIC_API_KEY= \
@@ -335,6 +347,81 @@ claude --permission-mode manual</code></pre>
   <div class="warn"><p><b>This isn't a sandbox.</b> Claude Code has the same access to your files as you do, and whatever it reads goes to the
     Colab VM. It can still load <code>CLAUDE.md</code> files and project settings from the current folder and the folders above it.
     Use an empty folder or a project you're happy to share.</p></div>
+
+  <h3>Codex</h3>
+  <p>Codex only speaks the OpenAI <b>Responses API</b>. The llama.cpp <code>llama-server</code> the profiles use serves
+    <code>/v1/responses</code>. The GLM-5.3 profiles run Project Maya instead, so check that route with <code>curl</code> before relying on
+    Codex there. Codex reads custom providers only from the user config, so give it its own folder:
+    <code>~/.codex-colab/config.toml</code> (example for <code>glm47flash-l4</code>):</p>
+  <pre><code>model = "glm-4.7-flash-abliterated"
+model_provider = "colab"
+model_context_window = 32768        <span class="c"># the profile's ctx</span>
+
+[model_providers.colab]
+name = "colab-serve"
+base_url = "http://127.0.0.1:18200/v1"
+env_key = "COLAB_SERVE_API_KEY"
+wire_api = "responses"</code></pre>
+  <pre><code>mkdir -p ~/colab-test &amp;&amp; cd ~/colab-test
+CODEX_HOME=~/.codex-colab COLAB_SERVE_API_KEY=sk-local codex</code></pre>
+  <p>We checked this config with Codex 0.174: it sends <code>POST /v1/responses</code> with the key to the tunnel. A warning that
+    Codex has no metadata for the model name is expected. As with Claude Code, what Codex reads goes to the VM, and it still loads
+    <code>AGENTS.md</code> files from the folder you start it in.</p>
+
+  <h3>opencode</h3>
+  <p>Put this in <code>opencode.json</code> in an empty project folder, then run <code>COLAB_SERVE_API_KEY=sk-local opencode</code>.
+    The syntax is from <a href="https://opencode.ai/docs/providers">opencode's provider docs</a>; we haven't tested it yet.</p>
+  <pre><code>{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "colab/glm-4.7-flash-abliterated",
+  "providers": {
+    "colab": {
+      "name": "colab-serve",
+      "env": ["COLAB_SERVE_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:18200/v1" },
+      "models": {
+        "glm-4.7-flash-abliterated": {
+          "name": "GLM-4.7-Flash (Colab)",
+          "limit": { "context": 32768, "output": 4096 }
+        }
+      }
+    }
+  }
+}</code></pre>
+
+  <h3>aider and other OpenAI-compatible agents</h3>
+  <pre><code>export OPENAI_API_BASE=http://127.0.0.1:18200/v1 OPENAI_API_KEY=sk-local
+aider --model openai/glm-4.7-flash-abliterated</code></pre>
+
+  <p class="kicker" id="workflows">Workflows</p>
+  <h2>What people use it for</h2>
+  <p>The server handles one request at a time, so batch jobs run in sequence.</p>
+  <div class="grid">
+    <div class="card"><h3>A private coding agent</h3><p>Start <code>glm47flash-l4</code> (about $0.16/hr), point Claude Code or Codex
+      at it, and work on code you'd rather not send to a model provider. The A100 profiles give 128K context.</p></div>
+    <div class="card"><h3>Batch extraction and summaries</h3><p>Loop over your own files with the OpenAI SDK: summaries, tags,
+      structured fields. The snippet is below.</p></div>
+    <div class="card"><h3>Screenshots and scans</h3><p><code>glm46v-t4</code> takes images on the cheapest GPU: transcribe text,
+      read a chart, describe a UI.</p></div>
+    <div class="card"><h3>Try a 100B+ model first</h3><p><code>qwen122b-g4</code> or <code>glm53-g4</code> give you a 122B or 321B model
+      for about an hour of G4 time, before you spend thousands on hardware.</p></div>
+    <div class="card"><h3>Compare two models</h3><p>Run two sessions on different ports and send the same prompts to both:
+      <code>--session llm2 --port 18201</code>.</p></div>
+    <div class="card"><h3>Your existing tools</h3><p>Open WebUI, LangChain, LlamaIndex and anything else that takes an OpenAI
+      base URL work unchanged.</p></div>
+  </div>
+  <pre><code><span class="c"># pip install openai</span>
+import pathlib
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:18200/v1", api_key="sk-local")
+for f in sorted(pathlib.Path("notes").glob("*.md")):
+    r = client.chat.completions.create(
+        model="glm-4.7-flash-abliterated",
+        messages=[{"role": "user", "content": "Summarize in 3 bullet points:\n\n" + f.read_text()}],
+    )
+    print(f"## {f.name}\n{r.choices[0].message.content}\n")</code></pre>
 
   <p class="kicker" id="profiles">Models</p>
   <h2>Pick a profile</h2>
@@ -400,7 +487,7 @@ EXTRA_ARGS="--temp 0.7 --top-p 0.95"   <span class="c"># extra llama-server flag
     <li><b>Gated repositories</b> aren't supported yet, because no Hugging Face token is sent to the VM.</li>
   </ul>
 
-  <h2>Cost and billing safety</h2>
+  <h2 id="cost">Cost and billing safety</h2>
   <div class="warn">
     <p><b>A Colab VM bills compute units until it is released, whether you use it or not.</b> Always finish with
       <code>./stop.sh</code> and check for <code>Usage rate: 0.00/hr</code>.</p>
@@ -412,6 +499,33 @@ EXTRA_ARGS="--temp 0.7 --top-p 0.95"   <span class="c"># extra llama-server flag
       shows every VM on your account, and <code>./orphans.sh --kill &lt;endpoint&gt;</code> releases a leaked one.</li>
     <li>G4 and H100 are scarce during US daytime. Late night or early morning US time, or a smaller GPU, usually works.</li>
   </ul>
+
+  <h3>How the price compares</h3>
+  <p>Checked on 5 December 2026: on demand, per GPU-hour, before tax. All of these change often, so check before you decide.</p>
+  <div class="table"><table>
+    <thead><tr><th>GPU</th><th>Colab CU/hr (measured)</th><th>Colab ≈ $/hr</th><th>RunPod Community / Secure</th><th>Lambda (1 GPU)</th></tr></thead>
+    <tbody>
+      <tr><td>T4 16 GB</td><td>1.1–1.2</td><td>$0.11–0.12</td><td>not offered</td><td>not offered</td></tr>
+      <tr><td>L4 24 GB</td><td>1.5–1.7</td><td>$0.15–0.17</td><td>$0.44 / $0.69</td><td>not offered</td></tr>
+      <tr><td>A100 40 GB</td><td>5.3–5.4</td><td>$0.53–0.54</td><td>80 GB only: $1.19 / $2.09 (PCIe)</td><td>$1.99</td></tr>
+      <tr><td>H100 80 GB</td><td>~18</td><td>~$1.80</td><td>PCIe $1.99 / $2.89, SXM $2.69 / $4.39</td><td>PCIe $3.79</td></tr>
+      <tr><td>G4: RTX PRO 6000 96 GB</td><td>8.7–10</td><td>$0.87–1.00</td><td>$1.69 / $2.69</td><td>not offered</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li><b>Colab:</b> compute units cost about $0.10 each ($9.99 per 100 on
+      <a href="https://colab.research.google.com/signup">Pay As You Go</a>). Google doesn't publish the rate per GPU. The CU/hr figures
+      are user measurements from March and July 2026, collected by <a href="https://fastero.com/blog/google-colab-gpu">Fastero</a>, plus
+      our own G4 reading of about 10. Several users have reported higher rates since late October 2026. <code>start.sh</code> prints
+      your live rate once the VM is allocated, and that's the figure to trust.</li>
+    <li><b>RunPod:</b> <a href="https://www.runpod.io/pricing">runpod.io/pricing</a>, updated 3 December 2026.
+      <b>Lambda:</b> <a href="https://lambda.com/instances">lambda.com/instances</a>.</li>
+  </ul>
+  <div class="warn"><p><b>What the lower price doesn't include.</b> Colab has no capacity guarantee: G4 and H100 are often busy and
+    reportedly need Colab Pro+. A VM can be reclaimed, and its disk is wiped, so every start downloads the model again, and you pay
+    for that time. RunPod and Lambda give you persistent disks, reservations and multi-GPU machines. Colab is the cheaper choice for
+    occasional sessions of an hour or a few on one GPU, most of all on the L4 and G4. On an H100 the gap is small. For an endpoint
+    that runs all day, a dedicated provider is the better fit.</p></div>
 
   <h2>Good to know</h2>
   <ul>

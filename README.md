@@ -22,6 +22,12 @@ One more command shuts everything down and stops the billing.
 The bundled profiles are **abliterated (uncensored)** builds of Qwen 3.5, GLM 4.x/5.3 and Gemma 4,
 sized to fit each Colab GPU. Any other GGUF model on Hugging Face takes a six-line profile file.
 
+> **Use it as the model behind your coding agent.** Claude Code talks to the Anthropic-compatible API,
+> Codex to the Responses API, and opencode, aider and the rest to the OpenAI-compatible API. Your code
+> goes to a GPU you rented for the hour, not to a model provider. Setup for each is under
+> [Coding agents](#coding-agents). An L4 costs about **$0.15–0.17 an hour** in Colab compute units,
+> roughly a third of the cheapest on-demand L4 we found elsewhere ([how the price compares](#how-the-price-compares)).
+
 ---
 
 ## Contents
@@ -31,10 +37,12 @@ sized to fit each Colab GPU. Any other GGUF model on Hugging Face takes a six-li
 - [Quick start](#quick-start)
 - [Profiles](#profiles)
 - [Using the endpoint](#using-the-endpoint)
+- [Coding agents](#coding-agents): Claude Code, Codex, opencode
+- [Workflows](#workflows)
 - [Commands and options](#commands-and-options)
 - [Adding your own model](#adding-your-own-model)
 - [How it works](#how-it-works)
-- [Cost and billing safety](#cost-and-billing-safety)
+- [Cost and billing safety](#cost-and-billing-safety) and [how the price compares](#how-the-price-compares)
 - [Troubleshooting](#troubleshooting)
 - [Responsible use](#responsible-use)
 - [Credits and license](#credits-and-license)
@@ -44,6 +52,10 @@ sized to fit each Colab GPU. Any other GGUF model on Hugging Face takes a six-li
 - **No hardware.** A 24 GB L4 or a 96 GB RTX PRO 6000 (Colab G4) is billed by the hour from your Colab compute units.
 - **Private.** The server binds to `127.0.0.1` on the VM and is reached only through an SSH tunnel to `127.0.0.1` on your machine. Nothing is exposed publicly.
 - **Drop-in.** Existing OpenAI and Anthropic clients just need a new base URL.
+- **Made for coding agents.** Claude Code, Codex, opencode and aider each need only a base URL and a model name.
+  Run them on a private model, with no per-token bill.
+- **Cheap by the hour.** About $0.15–0.17/hr for an L4 and $0.90–1.00/hr for a 96 GB G4, against $0.44 and $1.69 for the cheapest
+  on-demand equivalents we found. See [how the price compares](#how-the-price-compares), with its caveats.
 - **No build step** for GGUF models. It uses llama.cpp's prebuilt CUDA 12.8 release, which covers every Colab GPU from sm_75 (T4) to sm_120 (G4).
 - **Billing safety.** `stop.sh` ends the session and reports any assignment still billing, including assignments the Colab CLI itself doesn't track.
 
@@ -148,7 +160,15 @@ export OPENAI_BASE_URL=http://127.0.0.1:18200/v1
 export OPENAI_API_KEY=sk-local
 ```
 
-**Claude Code**
+## Coding agents
+
+Pick a model that's good at tool calls, such as `glm47flash-*`, `qwen35b-*` or `glm53-g4*`,
+with at least 32K context. The 9B models will work, but they make more mistakes.
+
+Each agent below runs with its own empty config folder (`~/.claude-colab`, `~/.codex-colab`), so your
+normal memory, instructions and MCP servers aren't sent to the Colab VM, and your normal setup is untouched.
+
+### Claude Code
 
 This example is for `glm47flash-l4`, which has a **32K** context:
 
@@ -187,8 +207,127 @@ under [Profiles](#profiles), or your `--ctx`): 32K = `32768`, 64K = `65536`, 128
 VM. It can still load `CLAUDE.md` files and project settings from the current folder and the folders above it. Use an
 empty folder or a project you're happy to share.
 
-For coding agents, pick a model that's good at tool calls, such as `glm47flash-*`, `qwen35b-*` or `glm53-g4*`,
-with at least 32K context. The 9B models will work, but they make more mistakes.
+### Codex
+
+Codex only speaks the OpenAI **Responses API** (`wire_api = "responses"`). The llama.cpp `llama-server` the
+profiles use serves `/v1/responses`. The GLM-5.3 profiles run Project Maya instead, so check
+`curl -s -m 10 http://127.0.0.1:18200/v1/responses -H 'Content-Type: application/json' -d '{"model":"x","input":"hi"}'`
+before you rely on Codex there.
+
+Codex reads custom providers only from the user config, so give it its own `CODEX_HOME`. Create
+`~/.codex-colab/config.toml` (example for `glm47flash-l4`):
+
+```toml
+model = "glm-4.7-flash-abliterated"
+model_provider = "colab"
+model_context_window = 32768        # the profile's ctx
+
+[model_providers.colab]
+name = "colab-serve"
+base_url = "http://127.0.0.1:18200/v1"
+env_key = "COLAB_SERVE_API_KEY"
+wire_api = "responses"
+```
+
+Then run it in an empty folder:
+
+```bash
+mkdir -p ~/colab-test && cd ~/colab-test
+CODEX_HOME=~/.codex-colab COLAB_SERVE_API_KEY=sk-local codex
+```
+
+We checked this config with Codex 0.174: it sends `POST /v1/responses` with the key to the tunnel. Codex warns that it has no
+metadata for the model name, which is expected. As with Claude Code, **this isn't a sandbox**: what Codex reads goes to the VM,
+and it still loads `AGENTS.md` files from the folder you start it in.
+
+### opencode
+
+opencode takes a custom OpenAI-compatible provider. Put this in `opencode.json` in an empty project folder (or
+`~/.config/opencode/opencode.json`). The syntax is from [opencode's provider docs](https://opencode.ai/docs/providers)
+and we haven't tested it yet:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "colab/glm-4.7-flash-abliterated",
+  "providers": {
+    "colab": {
+      "name": "colab-serve",
+      "env": ["COLAB_SERVE_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:18200/v1" },
+      "models": {
+        "glm-4.7-flash-abliterated": {
+          "name": "GLM-4.7-Flash (Colab)",
+          "limit": { "context": 32768, "output": 4096 }
+        }
+      }
+    }
+  }
+}
+```
+
+Run it with `COLAB_SERVE_API_KEY=sk-local opencode`.
+
+### aider and other OpenAI-compatible agents
+
+```bash
+export OPENAI_API_BASE=http://127.0.0.1:18200/v1 OPENAI_API_KEY=sk-local
+aider --model openai/glm-4.7-flash-abliterated
+```
+
+## Workflows
+
+Some things it's good for. The server handles **one request at a time** (`-np 1`), so batch jobs run in sequence.
+
+**A private coding agent for one session.** Start `glm47flash-l4` (about $0.16/hr), point Claude Code or Codex at it as
+above, and work on code you'd rather not send to a model provider. For longer files and bigger repos, `glm47flash-a100`
+and `qwen35b-a100` give 128K context.
+
+**Batch extraction or summarizing over your own files.** With the endpoint up:
+
+```python
+# pip install openai
+import pathlib
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:18200/v1", api_key="sk-local")
+for f in sorted(pathlib.Path("notes").glob("*.md")):
+    r = client.chat.completions.create(
+        model="glm-4.7-flash-abliterated",
+        messages=[{"role": "user", "content": "Summarize in 3 bullet points:\n\n" + f.read_text()}],
+    )
+    print(f"## {f.name}\n{r.choices[0].message.content}\n")
+```
+
+**Screenshots, scans and charts.** `glm46v-t4` takes images on the cheapest GPU:
+
+```python
+import base64
+img = base64.b64encode(open("screenshot.png", "rb").read()).decode()
+r = client.chat.completions.create(
+    model="glm-4.6v-flash-abliterated",
+    messages=[{"role": "user", "content": [
+        {"type": "text", "text": "Transcribe the text in this image."},
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img}"}},
+    ]}],
+)
+```
+
+**Try a 100B+ model before you buy hardware.** `qwen122b-g4` or `glm53-g4` give you a 122B or 321B model for about an hour
+of G4 time, enough to judge whether it handles your tasks before you spend thousands on GPUs.
+
+**Compare two models side by side.** Run two sessions on different ports and send the same prompts to both:
+
+```bash
+./start.sh glm47flash-l4 --bg
+./start.sh qwen35b-l4 --bg --session llm2 --port 18201
+# ... then stop both:
+./stop.sh && ./stop.sh llm2 18201
+```
+
+**Work with your existing tools.** Open WebUI, LangChain, LlamaIndex and anything else that takes an OpenAI base URL work
+unchanged with `OPENAI_BASE_URL` and `OPENAI_API_KEY` as above.
 
 ## Commands and options
 
@@ -276,6 +415,31 @@ EXTRA_ARGS="--temp 0.7 --top-p 0.95"   # extra llama-server flags
 - Cold-start time (download and load) is billed. Expect about 2–5 min for the T4/L4 profiles, 5–10 min for the 70–100 GB models and 10–12 min for GLM-5.3.
 - **Leaked assignments:** a `colab new` that fails with 503 can occasionally still create a VM. `colab sessions` won't list it and `colab stop` can't stop it. `stop.sh` runs `orphans.sh` to show every assignment on the account. Release a leaked one with `./orphans.sh --kill <endpoint>`.
 - Ctrl+C on a foreground tunnel only closes the tunnel. The VM keeps billing until `./stop.sh`.
+
+### How the price compares
+
+Prices checked on **5 December 2026**, on demand, per GPU-hour, before tax. All of them change often, so check before you decide.
+
+| GPU | Colab CU/hr (measured) | Colab ≈ $/hr | RunPod Community / Secure | Lambda (1 GPU) |
+|---|---|---|---|---|
+| T4 16 GB | 1.1–1.2 | $0.11–0.12 | not offered | not offered |
+| L4 24 GB | 1.5–1.7 | $0.15–0.17 | $0.44 / $0.69 | not offered |
+| A100 40 GB | 5.3–5.4 | $0.53–0.54 | 80 GB only: $1.19 / $2.09 (PCIe) | $1.99 |
+| H100 80 GB | ~18 | ~$1.80 | PCIe $1.99 / $2.89, SXM $2.69 / $4.39 | PCIe $3.79 |
+| G4: RTX PRO 6000 96 GB | 8.7–10 | $0.87–1.00 | $1.69 / $2.69 | not offered |
+
+- **Colab:** compute units cost about $0.10 each ($9.99 per 100 on [Pay As You Go](https://colab.research.google.com/signup)).
+  Google doesn't publish the rate per GPU. The CU/hr figures are user measurements from March and July 2026, collected by
+  [Fastero](https://fastero.com/blog/google-colab-gpu), plus our own G4 reading of about 10. Several users have reported
+  higher rates since late October 2026. `start.sh` prints your live rate once the VM is allocated, and that's the figure to trust.
+- **RunPod:** [runpod.io/pricing](https://www.runpod.io/pricing), updated 3 December 2026.
+- **Lambda:** [lambda.com/instances](https://lambda.com/instances).
+
+**What the lower price doesn't include.** Colab has no capacity guarantee: G4 and H100 are often busy, and they reportedly
+need Colab Pro+. A VM can be reclaimed, and its disk is wiped, so every start downloads the model again, and you pay for
+that time. RunPod and Lambda give you persistent disks, reservations and multi-GPU machines. Colab is the cheaper choice for
+occasional sessions of an hour or a few on one GPU, most of all on the L4 and G4. On an H100 the gap is small. For an
+endpoint that runs all day, a dedicated provider is the better fit.
 
 ## Troubleshooting
 
